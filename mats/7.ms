@@ -5132,6 +5132,62 @@ evaluating module init
     "invoking K0\ninvoking K1\nrunning K2, x1 = \"chocolate chip\"\n")
 )
 
+(mat verify-loadability2 ; verify-loadability does not affect libraries that are already loaded
+  (begin
+    (mkfile "testfile-vl0.ss"
+      '(library (testfile-vl0) (export x0) (import (chezscheme)) (define x0 "vl0")))
+    (mkfile "testfile-vl1.ss"
+      '(library (testfile-vl1) (export x1) (import (chezscheme) (testfile-vl0)) (define x1 (list x0))))
+    (mkfile "testfile-vl2.ss"
+      '(library (testfile-vl2) (export x2) (import (chezscheme) (testfile-vl1)) (define x2 (list x1))))
+    (mkfile "testfile-vl3.ss" '(define testfile-vl3 3))
+    (separate-eval
+      '(parameterize ([compile-imported-libraries #t])
+         (compile-library "testfile-vl2"))
+      '(compile-file "testfile-vl3"))
+    #t)
+  (equal?
+    (separate-eval
+      '(visit "testfile-vl1.so")
+      '(verify-loadability 'visit "testfile-vl2.so")
+      '(let () (import (testfile-vl1)) x1))
+    "(\"vl0\")\n")
+  (equal?
+    (separate-eval
+      '(revisit "testfile-vl1.so")
+      '(verify-loadability 'revisit "testfile-vl2.so")
+      '(invoke-library '(testfile-vl1))
+      '(let () (import (testfile-vl1)) x1))
+    "(\"vl0\")\n")
+  (equal?
+    (separate-eval
+      '(visit "testfile-vl1.so")
+      '(verify-loadability 'load "testfile-vl2.so" "testfile-vl1.so")
+      '(verify-loadability 'load "testfile-vl2.so" "testfile-vl1.so")
+      '(let () (import (testfile-vl2)) x2))
+    "((\"vl0\"))\n")
+  (not ; notification is properly formatted
+    (let ([s (separate-eval
+               '(revisit "testfile-vl1.so")
+               '(parameterize ([import-notify #t])
+                  (verify-loadability 'visit "testfile-vl2.so")))])
+      (let ([n (string-length s)])
+        (let f ([i 0])
+          (and (fx< i (fx- n 1))
+               (or (string=? (substring s i (fx+ i 2)) "~s")
+                   (f (fx+ i 1))))))))
+ ; no infinite loop when object file no longer defines the library
+  (error? ; revisiting did not define run-time information
+    (separate-eval
+      '(visit "testfile-vl0.so")
+      '(delete-file "testfile-vl0.so")
+      '(rename-file "testfile-vl3.so" "testfile-vl0.so")
+      '(let ()
+         (import (testfile-vl0))
+         (define-syntax a (lambda (x) x0))
+         a)))
+)
+
 (mat concatenate-object-files
   (begin
     (define install

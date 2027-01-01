@@ -7964,6 +7964,7 @@ format.mo:Expected error in mat format-slib22: "format: 2+2i is not a real numbe
 7.mo:Expected error in mat verify-loadability: "verify-loadability: loading "testfile-clK0.so" did not define library (testfile-clK0)".
 7.mo:Expected error in mat verify-loadability: "verify-loadability: visiting "testfile-clK0.so" does not define compile-time information for (testfile-clK0)".
 7.mo:Expected error in mat verify-loadability: "separate-eval: Exception: loading testfile-clK0.so did not define library (testfile-clK0)
+7.mo:Expected error in mat verify-loadability2: "separate-eval: Exception: revisiting testfile-vl0.so did not define run-time information for library (testfile-vl0)
 7.mo:Expected error in mat concatenate-object-files: "separate-eval: Exception: library (testfile-catlibA) not found
 7.mo:Expected error in mat concatenate-object-files: "separate-eval: Exception: library (testfile-catlibA) not found
 7.mo:Expected error in mat concatenate-object-files: "separate-eval: Exception in verify-loadability: cannot find object file for library (testfile-cof1A)
@@ -9396,6 +9397,7 @@ enum.mo:Expected error in mat enumeration: "make-record-type: cannot extend seal
 8.mo:Expected error in mat top-level-program: "read: #<n>(...) vector syntax is not allowed in #!r6rs mode at line 4, char 19 of testfile-tlp1.ss".
 8.mo:Expected error in mat top-level-program: "read: #<n>(...) vector syntax is not allowed in #!r6rs mode at line 2, char 31 of testfile-tlp.ss".
 8.mo:Expected error in mat library-meta: "attempt to assign immutable variable a".
+8.mo:Expected error in mat import-with-property: "multiple definitions for x in body (let () (import $iwp-m) (import (only $iwp-m x)) (define x 2) x)".
 8.mo:Expected error in mat library-introspection: "library-exports: foo is not a valid library reference".
 8.mo:Expected error in mat library-introspection: "library-exports: (1 2 3) is not a valid library reference".
 8.mo:Expected error in mat library-introspection: "library-exports: library (probably not a valid loaded library) is not loaded".
