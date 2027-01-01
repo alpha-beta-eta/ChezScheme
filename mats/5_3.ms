@@ -7027,7 +7027,7 @@
               (-4.611686018427388e18 . 0.0)
               (-4.611686018427388e18 . 0.0)
               (4.611686018427388e18 . 0.0) (0.0 . 0.25)
-              (0.0 . 0.0) (-0.0 . 0.25) (0.0 . 0.0))]
+              (0.0 . -0.25) (-0.0 . 0.25) (0.0 . -0.25))]
       [else (errorf #f "mat does not handle fixnum width")]))
   ($dmequal? ; bignum, ratnum
     ($dmpairs (+ (most-positive-fixnum) 16) 3/11)
@@ -7125,7 +7125,7 @@
               (-4.611686018427388e18 . 0.0)
               (-4.611686018427388e18 . 0.0)
               (4.611686018427388e18 . 0.0) (0.0 . 0.25)
-              (0.0 . 0.0) (-0.0 . 0.25) (0.0 . 0.0))]
+              (0.0 . -0.25) (-0.0 . 0.25) (0.0 . -0.25))]
       [else (errorf #f "mat does not handle fixnum width")]))
   ($dmequal? ; bignum, ratnum
     ($dmpairs (+ (most-positive-fixnum) 16) 3/11)
@@ -7740,3 +7740,45 @@
   (eqv? 16 (fxpopcount32 #b1111111111111111))
   (eqv? 16 (fxpopcount16 #b1111111111111111))
   )
+
+(mat flonum-quotient-accuracy
+  (eqv? (quotient 2.0046622118003046e23 84290112.0) 2.378288703425028e15)
+  (eqv? (quotient -2.0046622118003046e23 84290112.0) -2.378288703425028e15)
+  (eqv? (quotient 2.0046622118003046e23 84290112) 2.378288703425028e15)
+  (eqv? (quotient 0 3.0) 0)
+  (eqv? (quotient -1.0 3.0) -0.0)
+  (eqv? (remainder 8.474598877126435e30 500128633556997243187004)
+        (inexact (remainder (exact 8.474598877126435e30) 500128633556997243187004)))
+  (eqv? (quotient 1e30 1000000000000000000000001)
+        (inexact (quotient (exact 1e30) 1000000000000000000000001)))
+  (let loop ([i 10000])
+    (or (fx= i 0)
+        (let ([x (* (inexact (random (expt 2 53))) (expt 2.0 (random 20)))]
+              [y (inexact (+ (random 100000000) 1))])
+          (let ([q (quotient (exact x) (exact y))])
+            (and (or (> q (expt 2 53)) (= (quotient x y) q))
+                 (loop (fx- i 1)))))))
+)
+
+(mat complex-sinh-cosh-range
+  (let ([z -710.5+1.57i])
+    (and (= (sinh z) (- (sinh (- z))))
+         (= (cosh z) (cosh (- z)))
+         (< -inf.0 (real-part (sinh z)) 0.0)))
+)
+
+(mat random-bignum-distribution
+ ; results less than 3/7 of x should occur with probability 3/7
+  (let* ([m (most-positive-fixnum)]
+         [x (quotient (* 7 m m) 10)]
+         [limit (quotient (* 3 x) 7)])
+    (let loop ([i 20000] [n 0])
+      (if (fx= i 0)
+          (< 8000 n 9150) ; expected value is 8571, standard deviation is 70
+          (let ([r (random x)])
+            (and (<= 0 r) (< r x)
+                 (loop (fx- i 1) (if (< r limit) (fx+ n 1) n)))))))
+  (let ([x (+ (* (most-positive-fixnum) (most-positive-fixnum)) 1)])
+    (let loop ([i 1000])
+      (or (fx= i 0) (and (< -1 (random x) x) (loop (fx- i 1))))))
+)

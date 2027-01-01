@@ -1743,3 +1743,32 @@
   (equal? (format "~,,10,'_@$" 3.2) "_____+3.20")
   (equal? (format "~,,4$" 1234.4) "1234.40")
 )
+
+(mat format-iterate-abort
+ ; ~^ with parameters terminates the iteration
+  (equal? (format "~{~a~1,1^,~}" '(1 2 3)) "1")
+  (equal? (format "~{~a~0^~}!" '(1 2)) "1!")
+  (equal? (format "~{~0^~}" '(1 2)) "")
+  (equal? (format "~@{~a~1,1^,~}" 1 2 3) "1")
+  (equal? (format "~{~a~v^,~}" '(1 2 3 0 5 6)) "1,3")
+  (equal? (format "~:{~a~0^~}" '((1) (2))) "12")
+  (equal? (format "~{~a~^,~}" '(1 2 3)) "1,2,3")
+)
+
+(mat format-nested-column
+  (equal? (format "xyz~?" "~5t~a" '(1)) "xyz  1")
+  (equal? (format "xyz~@?" "~5t~a" 1) "xyz  1")
+  (equal? (format "x~{~}" "~5t~a" '(1)) "x    1")
+  (equal? (format "x~5t~a" 1) "x    1")
+)
+
+(mat format-parameter-range
+  (equal? (format "~10,2,,2g" 0.0123) "   12.3e-3")
+  (equal? (format "~10,2,,4g" 0.0123) (format "~10,2,,4e" 0.0123))
+  (equal? (format "~10,2,,-3g" 0.0123) (format "~10,2,,-3e" 0.0123))
+  (equal? (format "~10,2,,5,'*g" 0.0123) "**********")
+  (equal?
+    (guard (c [(and (message-condition? c) (eq? (condition-who c) 'format)) 'okay])
+      (format "~5,0<abcdefgh~>"))
+    'okay)
+)

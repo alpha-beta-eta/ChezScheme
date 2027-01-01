@@ -3723,3 +3723,67 @@
    (sanitized-error? (read-char (car p)))
    (sanitized-error? (clear-input-port (cadr p)))
  )
+
+(mat read-graph-cycles
+ ; marks that refer only to each other
+  (let ([x (read (open-input-string "#0=#1=#0#"))])
+    (eq? x (read (open-input-string "#0=#0#"))))
+  (let ([x (read (open-input-string "(#0=#1# #1=#0#)"))])
+    (and (= (length x) 2) (eq? (car x) (cadr x))))
+  (let ([x (read (open-input-string "(#0=#1# #1=#2# #2=(a) #0# #1#)"))])
+    (and (equal? x '((a) (a) (a) (a) (a)))
+         (andmap (lambda (y) (eq? y (car x))) x)))
+  (let ([x (read (open-input-string "#0=#1=#2=(a . #0#)"))])
+    (and (eq? (car x) 'a) (eq? (cdr x) x)))
+  (let-values ([(x efp) (get-datum/annotations
+                          (open-input-string "(#0=#1=#0# #2=#3=(b #2#))")
+                          (make-source-file-descriptor "x" (open-bytevector-input-port #vu8()))
+                          0)])
+    (let ([y (annotation-stripped x)])
+      (and (= (length y) 2) (eq? (cadr (cadr y)) (cadr y)))))
+ ; stencil vectors
+  (let ([x (read (open-input-string "(#0=(a) #3vs(#0# 1))"))])
+    (and (equal? x (list '(a) (stencil-vector 3 '(a) 1)))
+         (eq? (car x) (stencil-vector-ref (cadr x) 0))))
+  (let ([x (read (open-input-string "#0=#5vs(1 (#0#))"))])
+    (eq? (car (stencil-vector-ref x 1)) x))
+)
+
+(mat print-extended-identifiers-read
+  (parameterize ([print-extended-identifiers #t])
+    (andmap
+      (lambda (s)
+        (let ([x (string->symbol s)])
+          (or (eq? (read (open-input-string (format "~s" x))) x)
+              (errorf #f "~s does not read back" s))))
+      '("a#b" "#foo" "#t" "+inf.0" "-inf.0" "+nan.0" "-nan.0" "+inf.0i" "+NaN.0"
+        "a\xA0;b" "a\x85;b" "a\x2028;b" "+n" "-i" "+ix" "+nan" "+inf" "1+" "..")))
+  (equal?
+    (parameterize ([print-extended-identifiers #t])
+      (format "~s" (map string->symbol '("1+" "+n" "+ix" "+nan" "+inf" "-name" "@a"))))
+    "(1+ +n +ix +nan +inf -name @a)")
+)
+
+(mat record-reader-rebind
+  (let ()
+    (define-record-type rr1 (fields a))
+    (define-record-type rr2 (fields b))
+    (define rtd1 (record-type-descriptor rr1))
+    (define rtd2 (record-type-descriptor rr2))
+    (record-reader 'rr-name rtd1)
+    (record-reader 'rr-name rtd2)
+    (let ([ok? (and (eq? (record-reader 'rr-name) rtd2)
+                    (eq? (record-reader rtd2) 'rr-name)
+                    (not (record-reader rtd1))
+                    (rr1? (read (open-input-string (format "~s" (make-rr1 1))))))])
+      (record-reader rtd2 #f)
+      (and ok? (not (record-reader 'rr-name)))))
+  (begin
+    (guard (c [#t (void)]) (char-name 'space 5))
+    (eq? (char-name #\space) 'space))
+  (let-values ([(type value bfp efp)
+                (read-token (open-input-string "..")
+                  (make-source-file-descriptor "x" (open-bytevector-input-port #vu8()))
+                  0)])
+    (and (eq? value '..) (eqv? bfp 0) (eqv? efp 2)))
+)

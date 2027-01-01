@@ -1261,9 +1261,11 @@ floating point returns with (-1 0 -1 ...).
                e
                (state-machine-help (s i n)c more ...))]))
       (define-syntax state-machine-test
-        (syntax-rules (-)
+        (syntax-rules (- ?)
           [(_ c (char1 - char2))
            (char<=? char1 c char2)]
+          [(_ c (? pred))
+           (pred c)]
           [(_ c (e1 e2 ...))
            (or (state-machine-test c e1) (state-machine-test c e2) ...)]
           [(_ c char)
@@ -1281,6 +1283,7 @@ floating point returns with (-1 0 -1 ...).
           [(#\0 - #\9) (to num4)]
           [#\. (to num3)]
           [(#\i #\I) (to num5)]
+          [(#\n #\N) (skip to num4)]  ; might be +nan.0 or -nan.0
           [else (skip to sym)])
         (num2 #f           ; seen .
           [(#\0 - #\9) (to num4)]
@@ -1294,12 +1297,13 @@ floating point returns with (-1 0 -1 ...).
                 #f
                 (sym s i n))])             ; really (skip to sym)
         (num5 #f           ; bars: seen +i, -i, +I, or -I
-          [else (skip to sym)])
+          [else (skip to num4)])     ; might be +inf.0 or -inf.0
         (sym #t            ; safe symbol
           [((#\a - #\z) (#\A - #\Z) #\- #\? (#\0 - #\9) #\* #\! #\= #\> #\< #\+ #\/)
            (to sym)]
-          [((#\nul - #\space) #\( #\) #\[ #\] #\{ #\} #\" #\' #\` #\, #\; #\" #\\ #\|)
+          [((#\nul - #\space) #\( #\) #\[ #\] #\{ #\} #\" #\' #\` #\, #\; #\" #\\ #\| #\#)
            #f]
+          [(? char-whitespace?) #f]
           [else (to sym)])
         (brace #t          ; { or }
           [else #f]))))
