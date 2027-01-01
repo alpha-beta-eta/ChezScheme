@@ -3136,6 +3136,18 @@ in fasl files does not generally make sense.
 %-----------------------------------------------------------------------------
 \section{Bug Fixes}\label{section:bugfixes}
 
+\subsection{Single-precision fields at large offsets on AArch64 (10.5.0)}
+
+On AArch64, accessing a \scheme{float} field of a foreign type whose
+constant offset is a multiple of 8 between 16384 and 32760 no longer reads
+or writes the wrong address.
+
+\subsection{Callable arguments of floating-point union type on AArch64 (10.5.0)}
+
+On AArch64, when a foreign callable receives a union by value and the union
+has overlapping \scheme{float} members, the members no longer overwrite
+the arguments that follow the union.
+
 \subsection{Failed compare-and-set on x86 and x86\_64 (10.5.0)}
 
 On x86 and x86\_64, when \scheme{box-cas!}, \scheme{vector-cas!}, or a

@@ -4160,6 +4160,49 @@
         (and (check small "packed_bits_small")
              (check large "packed_bits_large"))))
 
+  ;; unions with more members than distinct floating-point elements
+  (or (pb?)
+      (let ()
+        (define-ftype float-union (union [a float] [b float] [c float]))
+        (define-ftype float-pair-union
+          (union [s (struct [x float] [y float])] [a (array 2 float)] [b float]))
+        (define (pair u) (list (ftype-ref float-pair-union (s x) u)
+                               (ftype-ref float-pair-union (s y) u)))
+        (define-syntax check
+          (syntax-rules ()
+            [(_ name (arg-type ...) proc expected)
+             (let ([callable (foreign-callable
+                              (lambda args
+                                (if (equal? (apply proc args) expected) 1.0 0.0))
+                              (arg-type ...) double)])
+               (lock-object callable)
+               (let ([v ((foreign-procedure name (void*) double)
+                         (foreign-callable-entry-point callable))])
+                 (unlock-object callable)
+                 (eqv? v 1.0)))]))
+        (and (check "float_union_callback"
+                    ((& float-union) (& float-union) float (& float-union))
+                    (lambda (u v x w)
+                      (list (ftype-ref float-union (a) u)
+                            (ftype-ref float-union (b) v)
+                            x
+                            (ftype-ref float-union (c) w)))
+                    '(1.5 2.5 3.5 4.5))
+             (check "float_pair_union_callback"
+                    (int (& float-pair-union) (& float-pair-union) float int)
+                    (lambda (i u v x j) (list i (pair u) (pair v) x j))
+                    '(7 (1.5 2.5) (3.5 4.5) 5.5 8))
+             (check "float_union_callback_full"
+                    (int double double double double double
+                         (& float-union) (& float-union) (& float-union) int)
+                    (lambda (i a b c d e u v w j)
+                      (list i a b c d e
+                            (ftype-ref float-union (a) u)
+                            (ftype-ref float-union (a) v)
+                            (ftype-ref float-union (a) w)
+                            j))
+                    '(7 1.0 2.0 3.0 4.0 5.0 1.5 2.5 3.5 8)))))
+
   )
 
 (mat collect-safe

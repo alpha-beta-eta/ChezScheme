@@ -492,3 +492,26 @@ typedef struct {
 
 GEN_PACKED_BITS(packed_bits_small, c)
 GEN_PACKED_BITS(packed_bits_large, i)
+
+/* Unions with more members than distinct floating-point elements */
+typedef union { float a; float b; float c; } float_union;
+typedef union { struct { float x; float y; } s; float a[2]; float b; } float_pair_union;
+
+EXPORT double float_union_callback(double (*proc)(float_union, float_union, float, float_union)) {
+  float_union u, v, w;
+  u.a = 1.5f; v.a = 2.5f; w.a = 4.5f;
+  return proc(u, v, 3.5f, w);
+}
+EXPORT double float_pair_union_callback(double (*proc)(int, float_pair_union, float_pair_union, float, int)) {
+  float_pair_union u, v;
+  u.a[0] = 1.5f; u.a[1] = 2.5f; v.a[0] = 3.5f; v.a[1] = 4.5f;
+  return proc(7, u, v, 5.5f, 8);
+}
+/* fills all 8 floating-point argument registers on AArch64, so that the
+   saved integer arguments are next to the last union */
+EXPORT double float_union_callback_full(double (*proc)(int, double, double, double, double, double,
+                                                       float_union, float_union, float_union, int)) {
+  float_union u, v, w;
+  u.a = 1.5f; v.a = 2.5f; w.a = 3.5f;
+  return proc(7, 1.0, 2.0, 3.0, 4.0, 5.0, u, v, w, 8);
+}
