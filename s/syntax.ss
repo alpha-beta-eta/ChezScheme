@@ -6963,7 +6963,7 @@
                [(primitive)
                 (unless (eq? (subset-mode) 'system)
                   ($oops 'set-top-level-value! "cannot assign immutable variable ~s" sym))
-                ($set-top-level-value! (binding-type b) val)]
+                ($set-top-level-value! (binding-value b) val)]
                [(library-global)
                 ($oops 'set-top-level-value! "cannot assign immutable variable ~s" sym)]
                [else ($oops 'set-top-level-value! "~s is not a variable" sym)])))]
@@ -7146,27 +7146,40 @@
   (let ()
     (define (copy-environment env mutable? syms)
       (let ([token (top-ribcage-key (env-top-ribcage env))]
-            [new-token (gensym)])
+            [new-token (gensym)]
+            [new-labels (make-eq-hashtable)])
+       ; label -> label in the new environment, for labels that belong to env
+        (define (map-label label) (eq-hashtable-ref new-labels label label))
+        (for-each
+          (lambda (sym)
+            (let ([label (lookup-global-label sym (wrap-marks top-wrap) token)])
+              (when (and label (eq? label (make-token:sym token sym)))
+                (eq-hashtable-set! new-labels label (make-token:sym new-token sym)))))
+          syms)
         (for-each
           (lambda (sym)
             (cond
               [(lookup-global-label/pl sym (wrap-marks top-wrap) token) =>
                (lambda (label/pl)
-                 (if (and (symbol? label/pl) (eq? label/pl (make-token:sym token sym)))
-                     (let ([new-label (make-token:sym new-token sym)]
-                           [b (get-global-definition-hook label/pl)])
-                       (let ([id (make-resolved-id sym (wrap-marks top-wrap) new-label)])
+                 (let* ([label (label/pl->label label/pl)]
+                        [new-label (map-label label)]
+                        [id (make-resolved-id sym (wrap-marks top-wrap)
+                              (make-label/pl new-label
+                                (map (lambda (p) (cons (map-label (car p)) (cdr p)))
+                                     (label/pl->pl label/pl))))])
+                   (if (eq? label (make-token:sym token sym))
+                       (let ([b (get-global-definition-hook label)])
                          (cond
                            [(or (not b)
                                 (and (eq? (binding-type b) 'global)
-                                     (eq? (binding-value b) label/pl)))
-                            ($set-top-level-value! new-label (#3%$top-level-value label/pl))
+                                     (eq? (binding-value b) label)))
+                            ($set-top-level-value! new-label (#3%$top-level-value label))
                             ($sc-put-cte id (make-binding (if mutable? 'global 'immutable-global) new-label) new-token)]
                            [(and mutable? (eq? (binding-type b) 'immutable-global))
                             ($set-top-level-value! new-label (#3%$top-level-value (binding-value b)))
                             ($sc-put-cte id (make-binding 'global new-label) new-token)]
-                           [else ($sc-put-cte id b new-token)])))
-                     (store-global-subst (make-resolved-id sym (wrap-marks top-wrap) label/pl) new-token '())))]))
+                           [else ($sc-put-cte id b new-token)]))
+                       (store-global-subst id new-token '()))))]))
           syms)
         ($make-environment new-token mutable?)))
     (case-lambda
@@ -7211,9 +7224,9 @@
     (with-exception-handler
       (lambda (c)
         (raise-continuable
-          (if (who-condition? c)
-              c
-              (condition (make-who-condition 'environment) c))))
+          (if (and (condition? c) (not (who-condition? c)))
+              (condition (make-who-condition 'environment) c)
+              c)))
       (lambda ()
         (let ([env ($make-environment (gensym) #t)])
           (for-each (eval-import (datum->syntax #'* (cons 'environment import-spec*)) env) import-spec*)
@@ -7390,6 +7403,11 @@
   (lambda (proc)
     (unless (procedure? proc) ($oops who "~s is not a procedure" proc))
     ($make-variable-transformer proc)))
+
+; returns #f if x is not a variable transformer
+(set! $variable-transformer-procedure
+  (lambda (x)
+    (and (variable-transformer? x) (variable-transformer-procedure x))))
 
 (set-who! make-compile-time-value
   (lambda (x)
@@ -8278,7 +8296,7 @@
             (let ([id (car ids)] [ids (cdr ids)])
               (unless (null? ids)
                 (when (memp (lambda (id1) (bound-identifier=? id1 id)) ids)
-                  (syntax-violation 'let-values "duplicate bound identifier" x id))
+                  (syntax-violation 'let*-values "duplicate bound identifier" x id))
                 (loop ids)))))))
     (define check-formals
       (lambda (infmls)
@@ -8493,23 +8511,20 @@
       ((_ name expr)
        (identifier? (syntax name))
        #'(define-syntax name
-           (let ((tr expr))
-             (if (or (procedure? tr)
-                     (and (pair? tr)
-                          (eq? (car tr) 'macro!)
-                          (procedure? (cdr tr))))
-                 (let ((proc (if (pair? tr) (cdr tr) tr)))
-                   (let ((tproc (lambda (x)
-                                  (lambda (r)
-                                    (trace-let name ((y (syntax->datum x)))
-                                      (let ([z (let ([z (proc x)])
-                                                 (if (procedure? z)
-                                                     (z r)
-                                                     z))])
-                                        (set! x z)
-                                        (syntax->datum z)))
-                                    x))))
-                     (if (pair? tr) (cons (car tr) tproc) tproc)))
+           (let* ((tr expr) (vproc (#%$variable-transformer-procedure tr)))
+             (if (or (procedure? tr) vproc)
+                 (let* ((proc (or vproc tr))
+                        (tproc (lambda (x)
+                                 (lambda (r)
+                                   (trace-let name ((y (syntax->datum x)))
+                                     (let ([z (let ([z (proc x)])
+                                                (if (procedure? z)
+                                                    (z r)
+                                                    z))])
+                                       (set! x z)
+                                       (syntax->datum z)))
+                                   x))))
+                   (if vproc (#%make-variable-transformer tproc) tproc))
                  tr)))))))
 
 (define-syntax trace-lambda
@@ -9315,8 +9330,14 @@
                    ($syntax-with-source-of
                      #`(lambda (extra ... t ...)
                          extra-check ... check ... ...
-                         #,@(if disable-interrupts? (list #'(disable-interrupts)) '())
-                         #,(wrap-result #`(p extra ... actual ... ...)))
+                         #,(if disable-interrupts?
+                              ; convert (and check) arguments before disabling interrupts, so
+                              ; that interrupts aren't left disabled if an argument is invalid
+                               (with-syntax ([((a ...) ...) (map generate-temporaries #'((actual ...) ...))])
+                                 #`(let ([a actual] ... ...)
+                                     (disable-interrupts)
+                                     #,(wrap-result #`(p extra ... a ... ...))))
+                               (wrap-result #`(p extra ... actual ... ...))))
                      stx)])
               #`(let ([foreign-addr ?foreign-addr]
                       #,@(if unsafe?
@@ -9510,7 +9531,7 @@
                                              #'(if (char? x)
                                                    (char->integer x)
                                                    (err x))))
-                                     unsigned-16
+                                     unsigned-32
                                      [] [])])]
                          [(utf-8)
                           (check-strings-allowed)
@@ -9784,8 +9805,9 @@
             (lambda (class type id)
               (and (identifier? id)
                    (or (not class)
-                       (free-identifier=? class #'immutable)
-                       (free-identifier=? class #'mutable))
+                       (and (identifier? class)
+                            (or (free-identifier=? class #'immutable)
+                                (free-identifier=? class #'mutable))))
                    (or (not type)
                        (memq (filter-foreign-type (syntax->datum type))
                              (record-datatype list))))))
@@ -10332,7 +10354,7 @@
          (for-each
            (lambda (id)
              (unless (enum-set-member? (syntax->datum id) $annotation-options)
-               (syntax-error id "invalid fasl strip option")))
+               (syntax-error id "invalid annotation option")))
            #'(id ...))
          (with-syntax ([members ($enum-set-members ($make-annotation-options (datum (id ...))))])
            #'($record (record-rtd $annotation-options) members)))])))

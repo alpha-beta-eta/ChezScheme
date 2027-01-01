@@ -48,7 +48,7 @@
 *** 320,327 ****
   3.mo:Expected error in mat let*-values: "let*-values: incorrect number of values from rhs 1".
   3.mo:Expected error in mat let*-values: "let*-values: incorrect number of values from rhs 1".
-  3.mo:Expected error in mat let*-values: "let-values: duplicate bound identifier x in (let*-values (((...) (...))) (list x w))".
+  3.mo:Expected error in mat let*-values: "let*-values: duplicate bound identifier x in (let*-values (((...) (...))) (list x w))".
 ! 4.mo:Expected error in mat apply: "incorrect argument count in call (apply)".
 ! 4.mo:Expected error in mat apply: "incorrect argument count in call (apply list)".
   4.mo:Expected error in mat apply: "apply: 3 is not a proper list".
@@ -57,7 +57,7 @@
 --- 320,327 ----
   3.mo:Expected error in mat let*-values: "let*-values: incorrect number of values from rhs 1".
   3.mo:Expected error in mat let*-values: "let*-values: incorrect number of values from rhs 1".
-  3.mo:Expected error in mat let*-values: "let-values: duplicate bound identifier x in (let*-values (((...) (...))) (list x w))".
+  3.mo:Expected error in mat let*-values: "let*-values: duplicate bound identifier x in (let*-values (((...) (...))) (list x w))".
 ! 4.mo:Expected error in mat apply: "incorrect number of arguments 0 to #<procedure apply>".
 ! 4.mo:Expected error in mat apply: "incorrect number of arguments 1 to #<procedure apply>".
   4.mo:Expected error in mat apply: "apply: 3 is not a proper list".

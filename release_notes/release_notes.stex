@@ -3136,6 +3136,33 @@ in fasl files does not generally make sense.
 %-----------------------------------------------------------------------------
 \section{Bug Fixes}\label{section:bugfixes}
 
+\subsection{Repairs for environments and foreign-procedure interrupts (10.5.0)}
+
+A foreign procedure with the \scheme{__disable_interrupts} convention no
+longer leaves interrupts disabled when it raises an exception for an
+invalid character or string argument.
+
+\scheme{copy-environment} now creates a separate location for a variable
+that has a property, and for an alias of a copied variable, rather than
+sharing the original variable's location. Consequently, such variables are
+also immutable when the copy is immutable, and properties can be looked
+up in the copy when the property key is also copied.
+
+\scheme{environment} no longer replaces an object raised while importing
+a library with an unrelated exception when the object is not a condition.
+
+\scheme{trace-define-syntax} now traces transformers created by
+\scheme{make-variable-transformer}.
+
+In system mode, \scheme{set-top-level-value!} now assigns the specified
+primitive rather than an unrelated variable.
+
+The result type of a foreign callable that returns \scheme{wchar} is
+now treated as 32 bits wide where \scheme{wchar_t} is 32 bits wide.
+
+Error messages from \scheme{annotation-options}, \scheme{let*-values}, and
+\scheme{define-record} for certain invalid forms have been corrected.
+
 \subsection{Source-optimizer repairs (10.5.0)}
 
 The source optimizer no longer drops the data expression of a

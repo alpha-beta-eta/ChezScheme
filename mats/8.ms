@@ -5242,6 +5242,75 @@
                     (frob 17 $tds-foo)))])
         (list x (get-output-string (trace-output-port)))))
     '(($tds-foo 17) "|(frob (frob 17 $tds-foo))\n|($tds-foo 17)\n"))
+  (equal? ; variable transformers are traced, too
+    (parameterize ([trace-output-port (open-output-string)])
+      (let ([x (interpret
+                 '(let ()
+                    (trace-define-syntax frob
+                      (make-variable-transformer
+                        (lambda (x)
+                          (syntax-case x (set!)
+                            [(set! _ e) #'(list 'set e)]
+                            [(_ e) #'(list 'app e)]
+                            [_ #''ref]))))
+                    (list (set! frob 1) (frob 2) frob)))])
+        (list (list-head x 3)
+              (let ([s (get-output-string (trace-output-port))])
+                (let f ([i 0] [n 0])
+                  (if (fx= i (string-length s))
+                      n
+                      (f (fx+ i 1) (if (char=? (string-ref s i) #\newline) (fx+ n 1) n))))))))
+    '(((set 1) (app 2) ref) 6))
+)
+
+(mat copy-environment-properties ; variables with properties, and their aliases
+  (begin
+    (define $cep-key)
+    (define $cep-x 1)
+    (define-property $cep-x $cep-key 5)
+    (define $cep-y 2)
+    (alias $cep-z $cep-y)
+    (define-syntax $cep-prop
+      (lambda (x)
+        (lambda (r)
+          (syntax-case x () [(_ id key) #`'#,(datum->syntax #'* (r #'id #'key))]))))
+    (define $cep-e (copy-environment (interaction-environment)))
+    (define $cep-ei (copy-environment (interaction-environment) #f))
+    #t)
+  (equal?
+    (begin
+      (eval '(begin (set! $cep-x 10) (set! $cep-z 20)) $cep-e)
+      (list $cep-x $cep-y $cep-z (eval '(list $cep-x $cep-y $cep-z) $cep-e)))
+    '(1 2 2 (10 20 20)))
+  (equal?
+    (list ($cep-prop $cep-x $cep-key)
+      (eval '($cep-prop $cep-x $cep-key) $cep-e)
+      (eval '($cep-prop $cep-x $cep-key) $cep-ei))
+    '(5 5 5))
+  (equal?
+    (map (lambda (x) (top-level-mutable? x $cep-ei)) '($cep-x $cep-y $cep-z))
+    '(#f #f #f))
+  (error? ; immutable
+    (eval '(set! $cep-x 3) $cep-ei))
+  (error? ; immutable
+    (eval '(set! $cep-z 3) $cep-ei))
+)
+
+(mat environment-exceptions
+  (begin
+    (mkfile "testfile-ee.ss"
+      '(library (testfile-ee) (export m) (import (chezscheme))
+         (define-syntax m (begin (raise 'oops) 1))))
+    #t)
+  (eq? ; raised object need not be a condition
+    (guard (c [(symbol? c) c])
+      (environment '(testfile-ee)))
+    'oops)
+  (not ; assignment of primitive in system mode
+    (begin
+      (parameterize ([subset-mode 'system])
+        (set-top-level-value! 'cadddr (top-level-value 'cadddr)))
+      (#%$top-level-bound? 'primitive)))
 )
 
 (mat meta
