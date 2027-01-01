@@ -50,6 +50,39 @@
                  (bitwise-arithmetic-shift-left 2 40)
                  'wrong))
 
+  ;; the expected old value must survive a failed operation
+  (equal?
+    ((lambda (x o)
+       (let ([a (fx+ o 1)])
+         (let ([r (box-cas! x a 9)])
+           (fx+ a (if r 100 0)))))
+     (box 1) 5)
+    6)
+  (equal?
+    ((lambda (x o)
+       (let ([a (fxlogand o 255)])
+         (if (box-cas! x a 9) 'ok (fx+/wraparound a 1))))
+     (box 1) 5)
+    6)
+  (equal?
+    ((lambda (x s)
+       (let ([a (string-length s)])
+         (if (box-cas! x a 9) 'ok (fxlogor a 0))))
+     (box "xyz") "abcde")
+    5)
+  (equal?
+    ((lambda (x ls)
+       (let ([a (car ls)])
+         (if (box-cas! x a (fx+ a 1)) 'ok (fx* a 2))))
+     (box 1) '(21))
+    42)
+  (equal?
+    ((lambda (x s)
+       (let ([a (string-ref s 0)])
+         (if (box-cas! x a 9) 'ok (char->integer a))))
+     (box "xyz") "a")
+    97)
+
   (error? (box-cas! bx1)) ; arity
   (error? (box-cas! bx1 1)) ; arity
   (error? (box-cas! 1 bx1 2)) ; not a box

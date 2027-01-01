@@ -1324,7 +1324,8 @@ ftype operators:
   (set! $ftd->members
     (lambda (x)
       ;; Currently used for x86_64 and arm32 ABI: Returns a list of
-      ;;  (list 'integer/'float size offset)
+      ;;  (list 'integer/'float size offset) or
+      ;;  (list 'integer size offset 'bits) for a group of bit fields
       (reverse
        (let loop ([x x] [offset 0] [accum '()])
          (cond
@@ -1361,6 +1362,7 @@ ftype operators:
                   [else (array-loop (fx- len 1)
                                     (+ offset (ftd-size elem-ftd))
                                     (loop elem-ftd offset accum))])))]
+           [(ftd-bits? x) (cons (list 'integer (ftd-size x) offset 'bits) accum)]
            [else (cons (list 'integer (ftd-size x) offset) accum)])))))
   (set! $ftd-atomic-category
     (lambda (x)

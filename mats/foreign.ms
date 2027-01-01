@@ -4099,6 +4099,67 @@
                (ftype-pointer-address cb)))
              #t))))
 
+  ;; packed structures with misaligned bit fields
+  (or (pb?)
+      (let ()
+        (define-ftype small
+          (packed (struct [f unsigned-8]
+                          [b (bits [x signed 14] [y signed 2])])))
+        (define-ftype large
+          (packed (struct [f integer-32]
+                          [c integer-8]
+                          [b (bits [x signed 20] [y signed 12])])))
+        (define-syntax check
+          (syntax-rules ()
+            [(_ T name)
+             (let ()
+               (define expected (+ 1000000.0 20000.0 -300.0 10.0 4.0))
+               (define (fill! r a x y)
+                 (ftype-set! T (f) r a)
+                 (ftype-set! T (b x) r x)
+                 (ftype-set! T (b y) r y))
+               (define sum
+                 (foreign-procedure (format "~a_sum" name) (int (& T) int) double))
+               (define make
+                 (foreign-procedure (format "~a_make" name) (int int int) (& T)))
+               (define callback
+                 (foreign-procedure (format "~a_callback" name) (void*) double))
+               (define callback-result
+                 (foreign-procedure (format "~a_callback_result" name) (void*) double))
+               (define (call-with-callable callable proc)
+                 (lock-object callable)
+                 (let ([v (proc (foreign-callable-entry-point callable))])
+                   (unlock-object callable)
+                   v))
+               (let* ([p (make-ftype-pointer T (foreign-alloc (ftype-sizeof T)))]
+                      [q (make-ftype-pointer T (foreign-alloc (ftype-sizeof T)))]
+                      [fields (lambda (v)
+                                (list (ftype-ref T (f) v)
+                                      (ftype-ref T (b x) v)
+                                      (ftype-ref T (b y) v)))])
+                 (fill! p 2 -3 1)
+                 (make q 2 -3 1)
+                 (let ([result
+                        (list
+                         (sum 1 p 4)
+                         (fields q)
+                         (call-with-callable
+                          (foreign-callable
+                           (lambda (pre v post)
+                             (if (equal? (list pre (fields v) post) '(1 (2 -3 1) 4))
+                                 expected
+                                 0.0))
+                           (int (& T) int) double)
+                          callback)
+                         (call-with-callable
+                          (foreign-callable fill! (int int int) (& T))
+                          callback-result))])
+                   (foreign-free (ftype-pointer-address p))
+                   (foreign-free (ftype-pointer-address q))
+                   (equal? result (list expected '(2 -3 1) expected expected)))))]))
+        (and (check small "packed_bits_small")
+             (check large "packed_bits_large"))))
+
   )
 
 (mat collect-safe

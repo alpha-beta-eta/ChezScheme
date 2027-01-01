@@ -253,28 +253,13 @@
          #`(cond
              [(ur? c) (k c b)]
              [(lmem? c)
-              (nanopass-case (L15c Triv) c
-                [(mref ,lvalue0 ,lvalue1 ,imm ,type)
-                 ;; TODO: does this use too many registers? (no longer special casing fv x0, x1 case)
-                 (lvalue->ur
-                  lvalue0
-                  (lambda (x0)
-                    (lvalue->ur
-                     lvalue1
-                     (lambda (x1)
-                       (let ([u1 (make-tmp 'u)])
-                         (if (signed-32? imm)
-                             (seq
-                              (build-set! ,u1 (mref ,x0 ,x1 ,imm ,type))
-                              (k u1 b)
-                              (build-set! (mref ,x0 ,x1 ,imm ,type) ,u1))
-                             (let ([u2 (make-tmp 'u)])
-                               (seq
-                                (build-set! ,u2 ,imm)
-                                (build-set! ,x1 (asm ,null-info ,asm-add ,x1 ,u2))
-                                (build-set! ,u1 (mref ,x0 ,x1 0 ,type))
-                                (k u1 b)
-                                (build-set! (mref ,x0 ,x1 0 ,type) ,u1)))))))))])]
+              (mem->mem c
+                        (lambda (c)
+                          (let ([u (make-tmp 'u)])
+                            (seq
+                             (build-set! ,u ,c)
+                             (k u b)
+                             (build-set! ,c ,u)))))]
              ;; can't be literal@ since literals can't be lvalues
              [else (sorry! 'moi "unexpected operand ~s" c)])]
         [(moi orig c cty k)
@@ -992,8 +977,11 @@
             (with-output-language (L15d Effect)
               (seq
                `(set! ,(make-live-info) ,urax ,old)
-               ;; NB: may modify %rax:
-               `(asm ,info ,asm-locked-cmpxchg ,x ,y ,w ,urax ,new))))))]))
+               `(asm ,info ,asm-locked-cmpxchg ,x ,y ,w ,urax ,new)
+               ;; cmpxchg modifies %rax on failure; expose that to the register
+               ;; allocator, so that `old` is kept elsewhere if it's still live
+               `(set! ,(make-live-info) ,urax (asm ,null-info ,asm-kill))
+               `(asm ,null-info ,asm-kill ,urax))))))]))
 
   (define-instruction effect (pause)
     [(op) `(asm ,info ,asm-pause)])
@@ -3078,8 +3066,17 @@
                [else
                 (let ([kind (caar mbrs)]
                       [size (cadar mbrs)]
-                      [offset (caddar mbrs)])
+                      [offset (caddar mbrs)]
+                      [bits? (pair? (cdddar mbrs))])
                   (cond
+                   [bits?
+                    ;; bit fields are always passed as integers, even when
+                    ;; misaligned, in which case they can span two eightbytes
+                    (let bits-loop ([pos (fxsrl offset 3)])
+                      (vector-set! classes pos 'integer)
+                      (when (fx< pos (fxsrl (fx+ offset size -1) 3))
+                        (bits-loop (fx+ pos 1))))
+                    (loop (cdr mbrs))]
                    [(not (fx= offset (align offset size)))
                     ;; misaligned
                     '(memory)]

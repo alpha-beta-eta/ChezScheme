@@ -711,8 +711,11 @@
        (with-output-language (L15d Effect)
          (seq
            `(set! ,(make-live-info) ,ueax ,old)
-           ;; NB: may modify %eax:
-           `(asm ,info ,asm-locked-cmpxchg ,x ,y ,w ,ueax ,new))))])
+           `(asm ,info ,asm-locked-cmpxchg ,x ,y ,w ,ueax ,new)
+           ;; cmpxchg modifies %eax on failure; expose that to the register
+           ;; allocator, so that `old` is kept elsewhere if it's still live
+           `(set! ,(make-live-info) ,ueax (asm ,null-info ,asm-kill))
+           `(asm ,null-info ,asm-kill ,ueax))))])
 
   (define-instruction effect (pause)
     [(op) `(asm ,info ,asm-pause)])
@@ -776,7 +779,7 @@
                      asm-get-tc asm-activate-thread asm-deactivate-thread asm-unactivate-thread
                      asm-save-errno asm-save-last-error
                      ; machine dependent exports
-                     asm-sext-eax->edx)
+                     asm-sext-eax->edx asm-kill)
 
   (define byte-register?
     (lambda (x)
@@ -1839,6 +1842,10 @@
     (lambda (code* base index offset old-v new-v)
       (let ([dest (build-mem-opnd base index offset)])
         (emit locked-cmpxchg dest (cons 'reg new-v) code*))))
+
+  (define asm-kill
+    (lambda (code* dest)
+      code*))
 
   (define asm-pause
     (lambda (code*)
