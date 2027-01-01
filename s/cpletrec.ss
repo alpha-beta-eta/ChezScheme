@@ -351,7 +351,7 @@ Handling letrec and letrec*
              (begin
                (set-prelex-seen/assigned! x #t)
                (values `(set! ,maybe-src ,x ,e) #f))
-             (if pure? (values `(quote ,(void)) #t) (values `(seq ,e (quote ,(void))) #f))))]
+             (values (build-seq pure? (if pure? '() (list e)) `(quote ,(void))) pure?)))]
       [(letrec ([,x* ,e*] ...) ,body)
        (with-initialized-ids x*
          (lambda (x*)

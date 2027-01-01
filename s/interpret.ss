@@ -430,7 +430,7 @@
                [(call ,e1 ,e1* ...)
                 (nanopass-case (Linterp Expr) e1
                   [,pr (and (eq? (primref-name pr) '$top-level-value)
-                            (fx= (length e*) 1)
+                            (fx= (length e1*) 1)
                             (nanopass-case (Linterp Expr) (car e1*)
                               [(quote ,d)
                                (and (symbol? d)

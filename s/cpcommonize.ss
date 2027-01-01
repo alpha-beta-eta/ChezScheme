@@ -151,12 +151,14 @@
             (string->symbol (apply string-append (map (lambda (x) (if (prelex? x) (symbol->string (prelex-name x)) x)) x*)))))
         (define same-preinfo?
           (lambda (p1 p2)
-            ; ignore differences in src and sexpr
-            #t))
+            ; ignore differences in src and sexpr, but not in flags: an
+            ; unchecked call must not stand in for a checked one
+            (fx= (preinfo-call-flags p1) (preinfo-call-flags p2))))
         (define same-preinfo-lambda?
           (lambda (p1 p2)
             ; ignore differences src, sexpr, and name
-            (eq? (preinfo-lambda-libspec p1) (preinfo-lambda-libspec p2))))
+            (and (eq? (preinfo-lambda-libspec p1) (preinfo-lambda-libspec p2))
+                 (fx= (preinfo-lambda-flags p1) (preinfo-lambda-flags p2)))))
         (define-who same-type?
           (lambda (ty1 ty2)
             (nanopass-case (Ltype Type) ty1
@@ -341,7 +343,7 @@
                                               ; there are many other primitives we don't catch here for which the compiler generates
                                               ; more efficient code when certain arguments  are constant.
                                               [(call ,preinfo1 ,pr1 (quote ,d1) ,e1* ...)
-                                               (guard (memq (primref-name pr1) '($object-ref $swap-object-ref $object-set foreign-ref foreign-set! $tc-field)))
+                                               (guard (memq (primref-name pr1) '($object-ref $swap-object-ref $object-set! foreign-ref foreign-set! $tc-field)))
                                                (nanopass-case (Lcommonize1 Expr) e2
                                                  [(call ,preinfo2 ,pr2 (quote ,d2) ,e2* ...)
                                                   (guard (eq? pr2 pr1) (eq? d1 d2))
@@ -534,6 +536,7 @@
                  (nanopass-case (Lcommonize1 Expr) e
                    [(ref ,maybe-src ,x) `(ref ,maybe-src ,x)]
                    [(quote ,d) `(quote ,d)]
+                   [,pr pr]
                    [else (sorry! who "unexpected helper arg ~s" e)]))))
             (define propagate
               (lambda (alist)

@@ -3148,6 +3148,41 @@ such a procedure, which could suppress a multiple-values error. It no
 longer folds a \scheme{record?} test to \scheme{#f} when the record's
 type is created at run time with a uid that might match the tested type.
 
+\subsection{Bignum arguments to \scheme{list-ref}, \scheme{list-tail}, and \scheme{number->string} (10.5.0)}
+
+The compiler assumed that the index argument of \scheme{list-ref} and
+\scheme{list-tail} and the precision argument of \scheme{number->string}
+are always fixnums, even though each can be a bignum. As a result, it
+could discard the code after such a call or misjudge a later
+\scheme{fixnum?} test of the argument.
+
+\subsection{Comparison of enumeration sets (10.5.0)}
+
+The \scheme{enum-set=?} and \scheme{enum-set-subset?} procedures no
+longer return \scheme{#f} for sets that have the same elements when one
+of them was produced by \scheme{make-enumeration},
+\scheme{enum-set-universe}, or \scheme{enum-set-complement}.
+
+\subsection{Commonization repairs (10.5.0)}
+
+When \scheme{commonization-level} is greater than zero, the compiler no
+longer fails with an internal error for procedures that differ in a
+primitive used as an argument, and it no longer replaces a checked
+procedure call with an unchecked one.
+
+\subsection{Mutation of immutable vectors by \scheme{vector-copy!} (10.5.0)}
+
+The \scheme{vector-copy!} procedure now raises an exception if the
+destination is an immutable vector.
+
+\subsection{Miscellaneous repairs (10.5.0)}
+
+When \scheme{run-cp0} is set so that the source optimizer does not run,
+an assignment to an otherwise unreferenced variable no longer ignores
+extra values. The printed form of a cost center now shows its
+allocation count in bytes, which is consistent with
+\scheme{cost-center-allocation-count}.
+
 \subsection{Repair lists left behind by lowering \scheme{collect-maximum-generation} (10.5.0)}
 
 When \scheme{collect-maximum-generation} is lowered, a collection moves

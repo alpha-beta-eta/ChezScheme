@@ -173,4 +173,4 @@
           (if name 1 0) name
           (+ ns s) s ns
           ($cost-center-instr-count x)
-          ($cost-center-alloc-count x))))))
+          (ash ($cost-center-alloc-count x) (constant log2-ptr-bytes)))))))
