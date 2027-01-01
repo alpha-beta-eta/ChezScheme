@@ -8690,6 +8690,10 @@
 )
 
 (mat bytevector-truncate!
+  (equal?
+    (let* ([n 0] [v (bytevector-truncate! (begin (set! n (fx+ n 1)) (bytevector 1 2)) 0)])
+      (list v n))
+    '(#vu8() 1))
   (begin
     (define $v (bytevector 1 2 3 4 5 6 7 8 9))
     (and (bytevector? $v)

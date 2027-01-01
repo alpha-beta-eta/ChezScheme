@@ -3009,6 +3009,13 @@
 )
 
 (mat fxcopy-bit-field
+  ; the last argument must be evaluated even when it isn't needed
+  (equal?
+    (let* ([n 0]
+           [f (lambda (x) (fxcopy-bit-field x 3 3 (begin (set! n (fx+ n 1)) x)))]
+           [v (f 5)])
+      (list v n))
+    '(5 1))
   (error? (fxcopy-bit-field))
   (error? (fxcopy-bit-field 1))
   (error? (fxcopy-bit-field 3 1))

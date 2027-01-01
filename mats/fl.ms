@@ -2018,3 +2018,47 @@
                 (errorf #f "failed for ~s and ~s" x y)))
             (loop (fx- i 1))))))
 )
+
+(mat fl-argument-evaluation
+  ; all arguments must be evaluated before any argument is rejected
+  (begin
+    (define $flae-id (lambda (x) x))
+    (define $flae-bad 'a)
+    (define-syntax $flae
+      (syntax-rules ()
+        [(_ op ...)
+         (and
+           (let ([try (lambda (p)
+                        (or (eq? (call/cc p) 'esc)
+                            (errorf '$flae "argument not evaluated for ~s" 'op)))])
+             (and
+               (try (lambda (k) (op (fl+ (k 'esc) 2.0) $flae-bad)))
+               (try (lambda (k) (op $flae-bad (fl+ (k 'esc) 2.0)))))) ...)]))
+    (define-syntax $flae-n
+      (syntax-rules ()
+        [(_ op ...)
+         (and
+           (let ([try (lambda (p)
+                        (or (eq? (call/cc p) 'esc)
+                            (errorf '$flae-n "argument not evaluated for ~s" 'op)))])
+             (and
+               (try (lambda (k) (op (fl+ (k 'esc) 2.0) $flae-bad 1.0)))
+               (try (lambda (k) (op $flae-bad (fl+ (k 'esc) 2.0) 1.0)))
+               (try (lambda (k) (op $flae-bad 1.0 (fl+ (k 'esc) 2.0))))
+               (try (lambda (k) (op $flae-bad 1.0 (k 'esc))))
+               (try (lambda (k) (op 1.0 $flae-bad $flae-bad (fl+ (k 'esc) 2.0)))))) ...)]))
+    #t)
+  ($flae fl+ fl- fl* fl/ flmin flmax flexpt flatan fllog flhypot flnextafter
+         fl= fl< fl> fl<= fl>= fl=? fl<? fl>? fl<=? fl>=?)
+  ($flae-n fl+ fl- fl* fl/ flmin flmax
+           fl= fl< fl> fl<= fl>= fl=? fl<? fl>? fl<=? fl>=?)
+  (equal?
+    (let ([x ($flae-id 3.0)] [y ($flae-id 4.0)] [n 0])
+      (define tick (lambda (v) (set! n (+ n 1)) v))
+      (let* ([a (fl- (fl* x y) (tick y) (fl/ x 2.0))]
+             [b (fl< (fl+ x 1.0) (tick 5.0) (fl* y (tick 2.0)))]
+             [c (flexpt (tick 2.0) (fl+ x 1.0))]
+             [d (fl> (tick y) (fl+ x 2.0))])
+        (list a b c d n)))
+    '(6.5 #t 16.0 #f 5))
+)

@@ -29,7 +29,7 @@
             (and (eq? '$object-ref (primref-name pr))
                  (pair? e*)
                  (nanopass-case (L7 Expr) (car e*)
-                   [(quote ,d) (eq? d 'double)])))]
+                   [(quote ,d) (memq d '(double double-float))])))]
        [(foreign-call ,info ,e ,e* ...) (fp-type? (info-foreign-result-type info))]
        [(seq ,e0 ,e1) (flonum-result? e1 (fx- fuel 1))]
        [(let ([,x* ,e*] ...) ,body) (flonum-result? body (fx- fuel 1))]
@@ -846,7 +846,7 @@
                    ,(constant-case ptr-bytes
                       [(4)
                        (case elt-bytes
-                         [(1) (let ([imm (logand imm #xff)])<
+                         [(1) (let ([imm (logand imm #xff)])
                                 (let ([imm (logor (ash imm 8) imm)])
                                   (logor (ash imm 16) imm)))]
                          [(2) (let ([imm (logand imm #xffff)])
@@ -1577,11 +1577,26 @@
       (lambda (src sexpr level name e e*)
         (and (fx<= (length e*) (fx- inline-args-limit 1))
              (let ([pr (lookup-primref level name)])
-               (let reduce ([e e] [src src] [sexpr sexpr] [e* e*])
-                 (if (null? e*)
-                     e
-                     (reduce `(call ,(make-info-call src sexpr #f #f #f) #f ,pr ,e ,(car e*))
-                             #f #f (cdr e*))))))))
+               (define (reduce e e*)
+                 (let reduce ([e e] [src src] [sexpr sexpr] [e* e*])
+                   (if (null? e*)
+                       e
+                       (reduce `(call ,(make-info-call src sexpr #f #f #f) #f ,pr ,e ,(car e*))
+                               #f #f (cdr e*)))))
+               (if (fx= level 3)
+                   (reduce e e*)
+                   ; evaluate all of the arguments before checking any of them
+                   (bind-fl-args (cons e e*)
+                     (lambda (e . e*) (reduce e e*))))))))
+    (define bind-fl-args ; binds args without boxing those that are known to produce flonums
+      (lambda (e* k)
+        (let loop ([e* e*] [re* '()])
+          (if (null? e*)
+              (apply k (reverse re*))
+              (let ([e (car e*)])
+                (if (known-flonum-result? e)
+                    (bind #f fp (e) (loop (cdr e*) (cons e re*)))
+                    (bind #f (e) (loop (cdr e*) (cons e re*)))))))))
     (module (relop-length RELOP< RELOP<= RELOP= RELOP>= RELOP>)
       (define RELOP< -2)
       (define RELOP<= -1)
@@ -2760,7 +2775,7 @@
        (and (constant? fixnum? e2) (constant? fixnum? e3)
             (let ([start (constant-value e2)] [end (constant-value e3)])
               (if (fx= end start)
-                  e1
+                  (%seq ,e4 ,e1)
                   (and (and (fx>= start 0) (fx> end start) (fx< end (constant fixnum-bits)))
                        (insert-bitfield #f start end (constant fixnum-bits) e1 e4)))))])
 
@@ -4993,7 +5008,7 @@
                                 [(64)
                                  (%inline srl ,(%mref ,e1 ,(constant flonum-data-disp)) (immediate 32))]
                                 [(32)
-                                 (inline ,(make-info-unboxed-args '(#t)) ,%fpcastto/hi ,e)])]
+                                 (inline ,(make-info-unboxed-args '(#t)) ,%fpcastto/hi ,e1)])]
                              [else
                               `(inline ,(make-info-load 'integer-32 #f) ,%load ,e1 ,%zero
                                        (immediate ,(constant-case native-endianness
@@ -5394,21 +5409,25 @@
           (define-fl-cmp-inline fl<= fl<=? build-fl<= #t #f)
           (define-fl-cmp-inline fl>= fl>=? build-fl<= #t #t))
         (let ()
+          ; an argument that is known to produce a flonum needs no check, but it must
+          ; still be evaluated before the other argument's check can fail
           (define-syntax build-bind-and-check
             (syntax-rules ()
               [(_ src sexpr op e1 e2 body)
                (if (known-flonum-result? e1)
                    (if (known-flonum-result? e2)
                        body
-                       (bind #t (e2)
-                         `(if ,(%type-check mask-flonum type-flonum ,e2)
-                              ,body
-                              ,(build-libcall #t src sexpr op e2 e2))))
+                       (bind #f fp (e1)
+                         (bind #t (e2)
+                           `(if ,(%type-check mask-flonum type-flonum ,e2)
+                                ,body
+                                ,(build-libcall #t src sexpr op e2 e2)))))
                    (if (known-flonum-result? e2)
                        (bind #t (e1)
-                         `(if ,(%type-check mask-flonum type-flonum ,e1)
-                              ,body
-                              ,(build-libcall #t src sexpr op e1 e1)))
+                         (bind #f fp (e2)
+                           `(if ,(%type-check mask-flonum type-flonum ,e1)
+                                ,body
+                                ,(build-libcall #t src sexpr op e1 e1))))
                        (bind #t (e1 e2)
                          `(if ,(build-and
                                 (%type-check mask-flonum type-flonum ,e1)
@@ -5439,7 +5458,8 @@
                   [else
                    (let ([e1 (car e*)])
                      (if (known-flonum-result? e1)
-                         (loop (cdr e*) check-e* (cons e1 all-e*))
+                         (bind #f fp (e1)
+                           (loop (cdr e*) check-e* (cons e1 all-e*)))
                          (bind #t (e1)
                            (loop (cdr e*) (cons e1 check-e*) (cons e1 all-e*)))))]))))
           (define-syntax define-fl-cmp-inline
@@ -5527,22 +5547,25 @@
                                    ,(k e1)))])
                      ((lift-fp-unboxed k) e))))]
             [(e1 e2 op k) ; `op` can be a procedure that produces an unboxed value
-             ;; uses result of `e1` or `e2` twice for error if other is always a flonum
+             ;; uses result of `e1` or `e2` twice for error if other is always a flonum;
+             ;; the other must still be evaluated before the check can fail
              (let ([build (lambda (e1 e2)
                             (build-fp-op-2 op e1 e2))])
                (if (known-flonum-result? e1)
                    (if (known-flonum-result? e2)
                        (build e1 e2)
-                       (bind #t (e2)
-                         (build e1 `(if ,(build-flonums? (list e2))
-                                        ,e2
-                                        ,(k e2 e2)))))
+                       (bind #f fp (e1)
+                         (bind #t (e2)
+                           (build e1 `(if ,(build-flonums? (list e2))
+                                          ,e2
+                                          ,(k e2 e2))))))
                    (if (known-flonum-result? e2)
                        (bind #t (e1)
-                         (build `(if ,(build-flonums? (list e1))
-                                     ,e1
-                                     ,(k e1 e1))
-                                e2))
+                         (bind #f fp (e2)
+                           (build `(if ,(build-flonums? (list e1))
+                                       ,e1
+                                       ,(k e1 e1))
+                                  e2)))
                        (bind #t (e1 e2)
                          (let ([e (build e1 e2)]
                                [k (lambda (e)
@@ -7374,7 +7397,7 @@
        (if (fixnum-constant? len)
            (let ([len (constant-value len)])
              (if (fx= len 0)
-                 `(quote ,(bytevector))
+                 (%seq ,bv (quote ,(bytevector)))
                  (bind #t (bv)
                    `(seq
                       (set! ,(%mref ,bv ,(constant bytevector-type-disp))
@@ -7718,7 +7741,7 @@
        (if (fixnum-constant? e-len)
            (let ([len (constant-value e-len)])
              (if (fx= len 0)
-                 `(quote ,(string))
+                 (%seq ,e-str (quote ,(string)))
                  (bind #t (e-str)
                    `(seq
                       (set! ,(%mref ,e-str ,(constant string-type-disp))

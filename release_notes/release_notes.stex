@@ -3136,6 +3136,17 @@ in fasl files does not generally make sense.
 %-----------------------------------------------------------------------------
 \section{Bug Fixes}\label{section:bugfixes}
 
+\subsection{Dropped argument evaluation in inlined primitives (10.5.0)}
+
+When a flonum operation such as \scheme{fl+} or \scheme{fl=} is given an
+argument that is not a flonum, compiled code no longer raises an exception
+before the other arguments have been evaluated.
+
+At optimize-level 3, \scheme{fxcopy-bit-field} with equal constant start
+and end indices, and \scheme{bytevector-truncate!} and
+\scheme{string-truncate!} with a constant length of zero, no longer drop
+the evaluation of an argument.
+
 \subsection{Repairs for environments and foreign-procedure interrupts (10.5.0)}
 
 A foreign procedure with the \scheme{__disable_interrupts} convention no
