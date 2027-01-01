@@ -1418,17 +1418,6 @@ implementation notes:
 
 ;;;; 8.2.4 Transcoders
   (let ()
-    (define (encode-oops who tp c)
-      ($oops/c who
-        (make-i/o-encoding-error tp c)
-        (parameterize ([print-unicode #f])
-          (let* ([tx (codec-info-tx ($port-info tp))]
-                 [name (codec-name ($transcoder-codec tx))])
-            (if (and (eqv? c #\newline) (not (memq ($transcoder-eol-style tx) '(none lf))))
-                (format "~a codec cannot encode ~s with eol-style ~s"
-                  name c ($transcoder-eol-style tx))
-                (format "~a codec cannot encode ~s" name c))))))
-
     (define (decode-oops who tp msg . args)
       (apply $oops/c who
         (make-i/o-decoding-error tp)
@@ -1573,7 +1562,7 @@ implementation notes:
                                    [(replace)
                                     (bytevector-u8-set! bv o (char->integer #\?))
                                     (loop (fx+ j 1) (fx+ o 1))]
-                                   [(raise) (encode-oops who tp #\newline)]
+                                   [(raise) (return (and (fx> j start) (fx- j start)) o info)]
                                    [else ($oops who "unknown error handling mode ~s" error-mode)]))]
                               [else ($oops who "unrecognized eol style ~s" eol-style)]))]
                          [(fx<= int 255)
@@ -1586,7 +1575,7 @@ implementation notes:
                               [(replace)
                                (bytevector-u8-set! bv o (char->integer #\?))
                                (loop (fx+ j 1) (fx+ o 1))]
-                              [(raise) (encode-oops who tp (string-ref str j))]
+                              [(raise) (return (and (fx> j start) (fx- j start)) o info)]
                               [else ($oops who "unknown error handling mode ~s" error-mode)]))]))])))))))
 
       (set-who! latin-1-codec
@@ -1637,24 +1626,42 @@ implementation notes:
                     [jend (fx+ start count)])
                 (define-syntax decode-error
                   (syntax-rules ()
-                    [(_ j i iend bytes b1 b2 ...)
-                     (case ($transcoder-error-handling-mode (codec-info-tx info))
-                       [(ignore) j]
-                       [(replace)
-                        (string-set! str j #\xfffd)
-                        (when ioffsets (fxvector-set! ioffsets j bytes))
-                        (fx+ j 1)]
-                       [else (err who tp info i iend bytes b1 b2 ...)])]))
+                    [(_ ([new-j (j i iend bytes b1 b2 ...)]) body)
+                     (let ([mode ($transcoder-error-handling-mode (codec-info-tx info))])
+                       (if (memq mode '(ignore replace))
+                           (let ([new-j (if (eq? mode 'ignore)
+                                            j
+                                            (begin
+                                              (string-set! str j #\xfffd)
+                                              (when ioffsets (fxvector-set! ioffsets j bytes))
+                                              (fx+ j 1)))])
+                             body)
+                          ; deliver any characters already decoded first, leaving the
+                          ; invalid sequence to be reported by the next read
+                           (if (fx= j start)
+                               (err who tp info i iend bytes b1 b2 ...)
+                               (return (fx- j start) (fx- i (length '(b1 b2 ...))) iend #f bytes info))))]))
                 (define-syntax decode-eof-error
                   (syntax-rules ()
                     [(_ j i iend bytes)
-                     (case ($transcoder-error-handling-mode (codec-info-tx info))
-                       [(ignore) (return #!eof iend iend #f (fx+ bytes (fx- iend i)) info)]
-                       [(replace)
-                        (string-set! str j #\xfffd)
-                        (when ioffsets (fxvector-set! ioffsets j bytes))
-                        (return (fx- (fx+ j 1) start) iend iend #f (fx+ bytes (fx- iend i)) info)]
-                       [else (eof-err who tp info i iend bytes)])]))
+                     (let ([mode ($transcoder-error-handling-mode (codec-info-tx info))])
+                       (cond
+                         [(and (eq? mode 'ignore) (fx= j start))
+                          (return #!eof iend iend #f (fx+ bytes (fx- iend i)) info)]
+                         [else
+                         ; we've consumed the eof without reporting it, so put it back
+                          (set-port-eof! bp #t)
+                          (case mode
+                            [(ignore)
+                             (return (fx- j start) iend iend #f (fx+ bytes (fx- iend i)) info)]
+                            [(replace)
+                             (string-set! str j #\xfffd)
+                             (when ioffsets (fxvector-set! ioffsets j bytes))
+                             (return (fx- (fx+ j 1) start) iend iend #f (fx+ bytes (fx- iend i)) info)]
+                            [else
+                             (if (fx= j start)
+                                 (eof-err who tp info i iend bytes)
+                                 (return (fx- j start) i iend #f bytes info))])]))]))
                 (let loop ([j start]
                            [i (codec-info-next info)]
                            [iend (codec-info-iend info)]
@@ -1726,7 +1733,7 @@ implementation notes:
                                                 (when ioffsets (fxvector-set! ioffsets j bytes))
                                                 (loop (fx+ j 1) i iend #f (fx+ bytes 2))]))
                                           ; second byte is not a continuation byte
-                                           (let ([j (decode-error j (fx+ i 1) iend bytes b1)])
+                                           (decode-error ([j (j (fx+ i 1) iend bytes b1)])
                                              (loop j (fx+ i 1) iend #f (fx+ bytes 1)))))
                                     ; have only one byte
                                      (begin
@@ -1762,10 +1769,10 @@ implementation notes:
                                                          (when ioffsets (fxvector-set! ioffsets j bytes))
                                                          (loop (fx+ j 1) i iend #f (fx+ bytes 3))]
                                                         [else
-                                                         (let ([j (decode-error j i iend bytes b1 b2 b3)])
+                                                         (decode-error ([j (j i iend bytes b1 b2 b3)])
                                                            (loop j i iend #f (fx+ bytes 3)))]))
                                                    ; third byte is not a continuation byte
-                                                    (let ([j (decode-error j (fx+ i 2) iend bytes b1 b2)])
+                                                    (decode-error ([j (j (fx+ i 2) iend bytes b1 b2)])
                                                       (loop j (fx+ i 2) iend #f (fx+ bytes 2)))))
                                              ; have only two bytes
                                               (begin
@@ -1778,7 +1785,7 @@ implementation notes:
                                                       [(fx= n 0) (return (fx- j start) i iend cr? bytes info)]
                                                       [else (f i (fx+ iend n))])))))
                                          ; second byte is not a continuation byte
-                                          (let ([j (decode-error j (fx+ i 1) iend bytes b1)])
+                                          (decode-error ([j (j (fx+ i 1) iend bytes b1)])
                                             (loop j (fx+ i 1) iend #f (fx+ bytes 1)))))
                                    ; have only one byte
                                     (begin
@@ -1812,10 +1819,10 @@ implementation notes:
                                                                    (when ioffsets (fxvector-set! ioffsets j bytes))
                                                                    (loop (fx+ j 1) i iend #f (fx+ bytes 4))]
                                                                   [else
-                                                                   (let ([j (decode-error j i iend bytes b1 b2 b3)])
-                                                                     (loop j i iend #f (fx+ bytes 3)))]))
+                                                                   (decode-error ([j (j i iend bytes b1 b2 b3 b4)])
+                                                                     (loop j i iend #f (fx+ bytes 4)))]))
                                                              ; fourth byte is not a continuation byte
-                                                              (let ([j (decode-error j (fx+ i 3) iend bytes b1 b2 b3)])
+                                                              (decode-error ([j (j (fx+ i 3) iend bytes b1 b2 b3)])
                                                                 (loop j (fx+ i 3) iend #f (fx+ bytes 3)))))
                                                        ; have only three bytes
                                                         (begin
@@ -1829,7 +1836,7 @@ implementation notes:
                                                                 [(fx= n 0) (return (fx- j start) i iend cr? bytes info)]
                                                                 [else (f i (fx+ iend n))])))))
                                                    ; third byte is not a continuation byte
-                                                    (let ([j (decode-error j (fx+ i 2) iend bytes b1 b2)])
+                                                    (decode-error ([j (j (fx+ i 2) iend bytes b1 b2)])
                                                       (loop j (fx+ i 2) iend #f (fx+ bytes 2)))))
                                              ; have only two bytes
                                               (begin
@@ -1842,7 +1849,7 @@ implementation notes:
                                                       [(fx= n 0) (return (fx- j start) i iend cr? bytes info)]
                                                       [else (f i (fx+ iend n))])))))
                                          ; second byte is not a continuation byte
-                                          (let ([j (decode-error j (fx+ i 1) iend bytes b1)])
+                                          (decode-error ([j (j (fx+ i 1) iend bytes b1)])
                                             (loop j (fx+ i 1) iend #f (fx+ bytes 1)))))
                                    ; have only one byte
                                     (begin
@@ -1854,7 +1861,7 @@ implementation notes:
                                             [(fx= n 0) (return (fx- j start) i iend cr? bytes info)]
                                             [else (f i (fx+ iend n))]))))))]
                              [else
-                              (let ([j (decode-error j (fx+ i 1) iend bytes b1)])
+                              (decode-error ([j (j (fx+ i 1) iend bytes b1)])
                                 (loop j (fx+ i 1) iend #f (fx+ bytes 1)))]))]))])))))))
 
       (define utf-8-encode
@@ -2010,24 +2017,42 @@ implementation notes:
                     [jend (fx+ start count)])
                 (define-syntax decode-error
                   (syntax-rules ()
-                    [(_ j i iend bytes b1 b2 ...)
-                     (case ($transcoder-error-handling-mode (codec-info-tx info))
-                       [(ignore) j]
-                       [(replace)
-                        (string-set! str j #\xfffd)
-                        (when ioffsets (fxvector-set! ioffsets j bytes))
-                        (fx+ j 1)]
-                       [else (err who tp info i iend bytes b1 b2 ...)])]))
+                    [(_ ([new-j (j i iend bytes b1 b2 ...)]) body)
+                     (let ([mode ($transcoder-error-handling-mode (codec-info-tx info))])
+                       (if (memq mode '(ignore replace))
+                           (let ([new-j (if (eq? mode 'ignore)
+                                            j
+                                            (begin
+                                              (string-set! str j #\xfffd)
+                                              (when ioffsets (fxvector-set! ioffsets j bytes))
+                                              (fx+ j 1)))])
+                             body)
+                          ; deliver any characters already decoded first, leaving the
+                          ; invalid sequence to be reported by the next read
+                           (if (fx= j start)
+                               (err who tp info i iend bytes b1 b2 ...)
+                               (return (fx- j start) (fx- i (length '(b1 b2 ...))) iend #f bytes info))))]))
                 (define-syntax decode-eof-error
                   (syntax-rules ()
                     [(_ j i iend bytes)
-                     (case ($transcoder-error-handling-mode (codec-info-tx info))
-                       [(ignore) (return #!eof iend iend #f (fx+ bytes (fx- iend i)) info)]
-                       [(replace)
-                        (string-set! str j #\xfffd)
-                        (when ioffsets (fxvector-set! ioffsets j bytes))
-                        (return (fx- (fx+ j 1) start) iend iend #f (fx+ bytes (fx- iend i)) info)]
-                       [else (eof-err who tp info i iend bytes)])]))
+                     (let ([mode ($transcoder-error-handling-mode (codec-info-tx info))])
+                       (cond
+                         [(and (eq? mode 'ignore) (fx= j start))
+                          (return #!eof iend iend #f (fx+ bytes (fx- iend i)) info)]
+                         [else
+                         ; we've consumed the eof without reporting it, so put it back
+                          (set-port-eof! bp #t)
+                          (case mode
+                            [(ignore)
+                             (return (fx- j start) iend iend #f (fx+ bytes (fx- iend i)) info)]
+                            [(replace)
+                             (string-set! str j #\xfffd)
+                             (when ioffsets (fxvector-set! ioffsets j bytes))
+                             (return (fx- (fx+ j 1) start) iend iend #f (fx+ bytes (fx- iend i)) info)]
+                            [else
+                             (if (fx= j start)
+                                 (eof-err who tp info i iend bytes)
+                                 (return (fx- j start) i iend #f bytes info))])]))]))
                 (let loop ([j start]
                            [i (codec-info-next info)]
                            [iend (codec-info-iend info)]
@@ -2058,14 +2083,14 @@ implementation notes:
                                      (fxlogor (fxsll b1 8) b2)
                                      (fxlogor (fxsll b2 8) b1))])
                          (cond
-                           [(and (fx= w1 #xfeff) (fx= i 0) (codec-info-bom info))
+                           [(and (fx= w1 #xfeff) (fx= bytes 0) (codec-info-bom info))
                             (when (and (port-has-port-position? bp)
                                        (guard (c [#t #f])
                                          (let ([n (port-position bp)])
                                            (eq? (- n iend) 0))))
                                (codec-info-zbom-set! info #t))
                             (loop j (fx+ i 2) iend cr? (fx+ bytes 2))]
-                           [(and (fx= w1 #xfffe) (fx= i 0) (codec-info-bom info))
+                           [(and (fx= w1 #xfffe) (fx= bytes 0) (codec-info-bom info))
                             (when (and (port-has-port-position? bp)
                                        (guard (c [#t #f])
                                          (let ([n (port-position bp)])
@@ -2091,7 +2116,7 @@ implementation notes:
                                       (loop (fx+ j 1) (fx+ i 4) iend #f (fx+ bytes 4))]
                                      [else
                                       (let ([i (fx+ i 4)])
-                                        (let ([j (decode-error j i iend bytes b1 b2 b3 b4)])
+                                        (decode-error ([j (j i iend bytes b1 b2 b3 b4)])
                                           (loop j i iend #f (fx+ bytes 4))))])))]
                               [(fx= i (fx- iend 2))
                                (bytevector-u8-set! bv 0 b1)
@@ -2112,7 +2137,7 @@ implementation notes:
                                    [else (loop j 0 (fx+ n 3) cr? bytes)]))])]
                            [(fx<= #xDC00 w1 #xDFFF) ; bogus encoding
                             (let ([i (fx+ i 2)])
-                              (let ([j (decode-error j i iend bytes b1 b2)])
+                              (decode-error ([j (j i iend bytes b1 b2)])
                                 (loop j i iend #f (fx+ bytes 2))))]
                            [(fx= w1 #x0d)
                             (cond
@@ -2324,7 +2349,8 @@ implementation notes:
         (define iconv-decode
           (let ()
             (define (err who tp info i iend bv)
-              (codec-info-next-set! info i)
+             ; skip the first offending byte so that later reads can make progress
+              (codec-info-next-set! info (fx+ i 1))
               (codec-info-iend-set! info iend)
               (codec-info-icr-set! info #f)
               (let ([ls (let f ([k 4] [i i])
@@ -2404,7 +2430,11 @@ implementation notes:
                               [(replace)
                                (string-set! str j #\xfffd)
                                (loop (fx+ j 1) (fx+ i 1) iend)]
-                              [else (err who tp info i iend bv)])]
+                              [else
+                              ; deliver any characters already decoded first
+                               (if (fx= j start)
+                                   (err who tp info i iend bv)
+                                   (return-count str start (fx- j start) i iend info))])]
                            [else
                             ; try again with more bytes
                             (unless (fx= i 0) (bytevector-copy! bv i bv 0 (fx- iend i)))
@@ -2418,8 +2448,12 @@ implementation notes:
                                      [(replace)
                                       (string-set! str j #\xfffd)
                                       (loop (fx+ j 1) (fx+ i 1) iend)]
-                                     [else (err who tp info i iend bv)])]
-                                  [(fx= n 0) (return 0 i iend info)]
+                                     [else
+                                     ; deliver any characters already decoded first
+                                      (if (fx= j start)
+                                          (err who tp info i iend bv)
+                                          (return-count str start (fx- j start) i iend info))])]
+                                  [(fx= n 0) (return-count str start (fx- j start) i iend info)]
                                   [else (loop j 0 (fx+ iend n))])))]))])))))))
 
         (define iconv-encode
@@ -2488,7 +2522,7 @@ implementation notes:
                                            (loop (fx+ j 1) (cdr newj.newo))
                                           ; if even that failed, just ignore
                                            (loop (fx+ j 1) o)))))]
-                              [else (encode-oops who tp (string-ref str j))])]
+                              [else (return (and (fx> j start) (fx- j start)) o info)])]
                            [else (let ([newo (flush-buffer who bp bv 0 o)])
                                    (if (fx= newo o)
                                        (return (fx- j start) o info)
@@ -2624,12 +2658,43 @@ implementation notes:
                     (set-port-eof! tp #t))
                   (set-textual-port-input-size! tp n))
               n))))
+      (define (encode-oops who tp c)
+        ($oops/c who
+          (make-i/o-encoding-error tp c)
+          (parameterize ([print-unicode #f])
+            (let* ([tx (codec-info-tx ($port-info tp))]
+                   [name (codec-name ($transcoder-codec tx))])
+              (if (and (eqv? c #\newline) (not (memq ($transcoder-eol-style tx) '(none lf))))
+                  (format "~a codec cannot encode ~s with eol-style ~s"
+                    name c ($transcoder-eol-style tx))
+                  (format "~a codec cannot encode ~s" name c))))))
+     ; returns the number of characters encoded, which might be less than count,
+     ; or #f if the error-handling mode is raise and the first character cannot
+     ; be encoded.  in the latter case, the caller must discard the character
+     ; and report it via encode-oops or buffered-encode-oops.
       (define write-to-codec
         (lambda (who tp str start count)
           (let ([n ((codec-info-encode ($port-info tp)) who tp str start count)])
-            (unless (fx= n 0)
+            (unless (or (not n) (fx= n 0))
               (set-port-bol! tp (eol-char? (string-ref str (fx- (fx+ start n) 1)))))
             n)))
+      (define write-to-codec/oops
+        (lambda (who tp str start count)
+          (or (write-to-codec who tp str start count)
+              (encode-oops who tp (string-ref str start)))))
+      (define buffered-encode-oops
+       ; report unencodable character at start in port's buffer, leaving only the
+       ; characters that follow it in the buffer so that later operations on the
+       ; port can succeed
+        (lambda (who tp start count)
+          (let* ([buf (textual-port-output-buffer tp)]
+                 [c (string-ref buf start)]
+                 [count (fx- count 1)])
+            (string-copy! buf (fx+ start 1) buf 0 count)
+            (when ($port-flags-set? tp (constant port-flag-line-buffered))
+              (set-textual-port-output-size! tp count))
+            (set-textual-port-output-index! tp count)
+            (encode-oops who tp c))))
       (define flush-to-codec
         (case-lambda
           [(who tp) (flush-to-codec who tp (textual-port-output-index tp))]
@@ -2638,6 +2703,7 @@ implementation notes:
             ; push the chars from port's buffer into the codec's buffer
              (let loop ([start 0] [count count])
                (let ([n (write-to-codec who tp (textual-port-output-buffer tp) start count)])
+                 (unless n (buffered-encode-oops who tp start count))
                  (unless (fx= n count) (loop (fx+ start n) (fx- count n)))))
              (if ($port-flags-set? tp (constant port-flag-line-buffered))
                  (set-textual-port-output-size! tp 0)
@@ -2650,6 +2716,7 @@ implementation notes:
                   (let loop ([start 0] [count count])
                     (let ([n (write-to-codec who tp buf start count)])
                       (cond
+                        [(not n) (buffered-encode-oops who tp start count)]
                         [(fx= n count)
                          (if ($port-flags-set? tp (constant port-flag-line-buffered))
                              (set-textual-port-output-size! tp 0)
@@ -2840,7 +2907,7 @@ implementation notes:
                    (flush-to-codec who tp)
                    (let loop ([start start] [count count])
                      (unless (fx= count 0)
-                       (let ([n (write-to-codec who tp str start count)])
+                       (let ([n (write-to-codec/oops who tp str start count)])
                          (loop (fx+ start n) (fx- count n)))))
                    (flush-from-codec who tp)
                    (flush-from-bp who tp)
@@ -2855,8 +2922,8 @@ implementation notes:
                            (set-textual-port-output-size! tp index)
                            (set-textual-port-output-index! tp index))
                          count)
-                       (if (try-flush-to-codec who tp) (write-to-codec who tp str start count) 0))))]
-            [else (if (try-flush-to-codec who tp) (write-to-codec who tp str start count) 0)])))
+                       (if (try-flush-to-codec who tp) (write-to-codec/oops who tp str start count) 0))))]
+            [else (if (try-flush-to-codec who tp) (write-to-codec/oops who tp str start count) 0)])))
       (define transcoded-port-flush
         (lambda (who tp)
           (assert-not-closed who tp)
@@ -4400,12 +4467,18 @@ implementation notes:
         (mutable nonblocking)))
 
     ;; NOTE: leaves index at 0, callers must reset index if needed
-    (define (extend-buffer p count)
+    (define (extend-buffer who p count)
       (let ([old-size (binary-port-output-size p)]
             [old-buffer (binary-port-output-buffer p)]
             [old-index (binary-port-output-index p)])
-      (let* ([new-length (fxmax bytevector-buffer-length
-                                (fx* 2 (fx+ old-size count)))]
+     ; old-size can be as large as the greatest fixnum after set-port-position!,
+     ; so avoid fixnum overflow here
+      (let* ([needed (+ old-size count 1)]
+             [new-length (begin
+                           (when (> needed (constant maximum-bytevector-length))
+                             ($oops who "cannot extend buffer of ~s to length ~s" p needed))
+                           (min (max bytevector-buffer-length (* 2 needed))
+                                (constant maximum-bytevector-length)))]
              [new-buffer (make-bytevector new-length)])
           (bytevector-copy! old-buffer 0 new-buffer 0
                             (fxmin (bytevector-length old-buffer) old-size))
@@ -4433,14 +4506,14 @@ implementation notes:
          (lambda (who p x)
            (assert-not-closed who p)
            (let ([index (binary-port-output-index p)])
-             (when (port-output-full? p) (extend-buffer p 0))
+             (when (port-output-full? p) (extend-buffer who p 0))
              (bytevector-u8-set! (binary-port-output-buffer p) index x)
              (set-binary-port-output-index! p (fx1+ index))))]
         [put-some
          (lambda (who p bv start count)
            (assert-not-closed who p)
            (let ([index (binary-port-output-index p)])
-             (when ($fxu< (binary-port-output-count p) count) (extend-buffer p count))
+             (when ($fxu< (binary-port-output-count p) count) (extend-buffer who p count))
              (bytevector-copy! bv start
                (binary-port-output-buffer p) index count)
              (set-binary-port-output-index! p (fx+ index count)))
@@ -4498,8 +4571,8 @@ implementation notes:
                  [size (binary-port-output-size p)])
              ;; ensure the bytevector is long enough
              (let ([buflen-1 (fx1- (bytevector-length (binary-port-output-buffer p)))])
-               (when ($fxu< buflen-1 pos)
-                 (extend-buffer p (fx- pos buflen-1))
+               (when (fx< buflen-1 pos) ; buflen-1 is -1 if the buffer is empty
+                 (extend-buffer who p (- pos buflen-1))
                  (set-binary-port-output-index! p index)))
              ;; make it look like a set-pos was done last
              ;; (i.e. index might be beyond true length)
@@ -4713,12 +4786,18 @@ implementation notes:
         (mutable nonblocking)))
 
     ;; NOTE: leaves index at 0, callers must reset index if needed
-    (define (extend-buffer p count)
+    (define (extend-buffer who p count)
       (let ([old-size (textual-port-output-size p)]
             [old-buffer (textual-port-output-buffer p)]
             [old-index (textual-port-output-index p)])
-      (let* ([new-length (fxmax string-buffer-length
-                                (fx* 2 (fx+ old-size count)))]
+     ; old-size can be as large as the greatest fixnum after set-port-position!,
+     ; so avoid fixnum overflow here
+      (let* ([needed (+ old-size count 1)]
+             [new-length (begin
+                           (when (> needed (constant maximum-string-length))
+                             ($oops who "cannot extend buffer of ~s to length ~s" p needed))
+                           (min (max string-buffer-length (* 2 needed))
+                                (constant maximum-string-length)))]
              [new-buffer (make-string new-length)])
           (string-copy! old-buffer 0 new-buffer 0
                         (fxmin (string-length old-buffer) old-size))
@@ -4746,14 +4825,14 @@ implementation notes:
          (lambda (who p x)
            (assert-not-closed who p)
            (let ([index (textual-port-output-index p)])
-             (when (port-output-full? p) (extend-buffer p 0))
+             (when (port-output-full? p) (extend-buffer who p 0))
              (string-set! (textual-port-output-buffer p) index x)
              (set-textual-port-output-index! p (fx1+ index))))]
         [put-some
          (lambda (who p st start count)
            (assert-not-closed who p)
            (let ([index (textual-port-output-index p)])
-             (when ($fxu< (textual-port-output-count p) count) (extend-buffer p count))
+             (when ($fxu< (textual-port-output-count p) count) (extend-buffer who p count))
              (string-copy! st start
                (textual-port-output-buffer p) index count)
              (set-textual-port-output-index! p (fx+ index count)))
@@ -4811,8 +4890,8 @@ implementation notes:
                  [size (textual-port-output-size p)])
              ;; ensure the bytevector is long enough
              (let ([buflen-1 (fx1- (string-length (textual-port-output-buffer p)))])
-               (when ($fxu< buflen-1 pos)
-                 (extend-buffer p (fx- pos buflen-1))
+               (when (fx< buflen-1 pos) ; buflen-1 is -1 if the buffer is empty
+                 (extend-buffer who p (- pos buflen-1))
                  (set-textual-port-output-index! p index)))
              ;; make it look like a set-pos was done last
              ;; (i.e. index might be beyond true length)
@@ -5485,7 +5564,7 @@ implementation notes:
                   (lambda (who p)
                     (assert-not-closed who p)
                     (make-ready-for-input who p write!)
-                    (textual-custom-port-lookahead who p write!))]
+                    (textual-custom-port-lookahead who p read!))]
                  [unget
                   (lambda (who p x)
                     (assert-not-closed who p)

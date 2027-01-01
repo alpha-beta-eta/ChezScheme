@@ -3768,6 +3768,191 @@
          (test (utf-16-codec) #vu8(#xff #xfe  #x41 #x00  #x3d #xd8 #x00 #xde  #x42 #x00) 4)))
 )
 
+(mat transcoding-errors
+  (begin
+    (define $te-codecs
+      (append
+        (list (utf-8-codec))
+        (if (embedded?) '() (guard (c [#t '()]) (let ([codec (iconv-codec "UTF-8")])
+                                                  (close-port (open-bytevector-input-port #vu8() (make-transcoder codec)))
+                                                  (list codec))))))
+    (define ($te-read codec mode bv) ; => list of chars, error for each decoding error, and final eof
+      (let ([ip (open-bytevector-input-port bv (make-transcoder codec 'none mode))])
+        (let f ([n 0])
+          (if (fx= n 20)
+              '(stuck)
+              (let ([x (guard (c [(i/o-decoding-error? c) 'error]) (get-char ip))])
+                (if (eof-object? x)
+                    '(eof)
+                    (cons x (f (fx+ n 1)))))))))
+    (define ($te-chunks . bv*) ; binary input port whose read! returns one bytevector at a time
+      (make-custom-binary-input-port "chunks"
+        (lambda (bv start n)
+          (if (null? bv*)
+              0
+              (let ([x (car bv*)])
+                (set! bv* (cdr bv*))
+                (bytevector-copy! x 0 bv start (bytevector-length x))
+                (bytevector-length x))))
+        #f #f #f))
+    #t)
+ ; characters before an incomplete sequence at eof are not lost
+  (equal?
+    (map (lambda (mode) (get-string-all (open-bytevector-input-port #vu8(97 98 99 #xe2) (make-transcoder (utf-8-codec) 'none mode))))
+         '(ignore replace))
+    '("abc" "abc\xfffd;"))
+  (equal? (bytevector->string #vu8(97 98 #xf0 #x90) (make-transcoder (utf-8-codec) 'none 'ignore)) "ab")
+  (eof-object? (get-char (open-bytevector-input-port #vu8(#xe2) (make-transcoder (utf-8-codec) 'none 'ignore))))
+  (equal? (bytevector->string #vu8(0 97 0 98 0) (make-transcoder (utf-16be-codec) 'none 'ignore)) "ab")
+  (equal? (bytevector->string #vu8(0 97 0 98 #xd8 0) (make-transcoder (utf-16be-codec) 'none 'ignore)) "ab")
+ ; characters before an invalid sequence are not lost, and reading can continue
+  (andmap
+    (lambda (codec)
+      (and (equal? ($te-read codec 'raise #vu8(97 98 99 255 100 101)) '(#\a #\b #\c error #\d #\e eof))
+           (equal? ($te-read codec 'raise #vu8(255 255 97)) '(error error #\a eof))
+           (equal? ($te-read codec 'raise #vu8(97 98 #xc3)) '(#\a #\b error eof))
+           (equal? ($te-read codec 'raise #vu8(#xc3)) '(error eof))))
+    $te-codecs)
+  (equal? ($te-read (utf-16be-codec) 'raise #vu8(0 97 #xdc 0 0 98 0)) '(#\a error #\b error eof))
+  (equal? ($te-read (utf-16be-codec) 'raise #vu8(0 97 #xd8 0 0 98 0 99)) '(#\a error #\c eof))
+  (let ([ip (open-bytevector-input-port #vu8(97 98 255 100) (make-transcoder (utf-8-codec) 'none 'raise))])
+    (and (eqv? (get-char ip) #\a)
+         (eqv? (port-position ip) 1)
+         (eqv? (get-char ip) #\b)
+         (eqv? (port-position ip) 2)
+         (guard (c [(i/o-decoding-error? c) #t]) (get-char ip) #f)
+         (eqv? (port-position ip) 3)
+         (eqv? (get-char ip) #\d)
+         (eqv? (port-position ip) 4)))
+  (let ([ip (open-bytevector-input-port #vu8(#xf4 #x90 #x80 #x80 97) (make-transcoder (utf-8-codec) 'none 'replace))])
+    (and (eqv? (peek-char ip) #\xfffd)
+         (eqv? (port-position ip) 0)
+         (eqv? (get-char ip) #\xfffd)
+         (eqv? (port-position ip) 4)
+         (eqv? (get-char ip) #\a)))
+ ; only the first two bytes can be a BOM, however the bytes arrive
+  (let ([tx (make-transcoder (utf-16-codec))])
+    (and (equal? (get-string-all (transcoded-port ($te-chunks #vu8(0 65 #xfe) #vu8(#xff 0 66)) tx)) "A\xfeff;B")
+         (equal? (get-string-all (transcoded-port ($te-chunks #vu8(0 65 #xff) #vu8(#xfe 0 66)) tx)) "A\xfffe;B")
+         (equal? (get-string-all (transcoded-port ($te-chunks #vu8(#xff) #vu8(#xfe 65) #vu8(0)) tx)) "A")
+         (equal? (get-string-all (transcoded-port ($te-chunks #vu8(#xfe) #vu8(#xff 0) #vu8(65)) tx)) "A")))
+ ; an unencodable character is reported once, without losing its neighbors
+  (andmap
+    (lambda (codec)
+      (andmap
+        (lambda (buffer-size)
+          (parameterize ([transcoded-port-buffer-size buffer-size])
+            (let-values ([(op get) (open-bytevector-output-port (make-transcoder codec 'none 'raise))])
+              (let ([errors 0])
+                (define-syntax try
+                  (syntax-rules ()
+                    [(_ e) (guard (c [(and (i/o-encoding-error? c) (eqv? (i/o-encoding-error-char c) #\x3bb))
+                                      (set! errors (fx+ errors 1))])
+                             e)]))
+                (string-for-each (lambda (c) (try (put-char op c))) "abc\x3bb;def\x3bb;")
+                (let f ([n 0]) (when (fx< n 5) (try (flush-output-port op)) (f (fx+ n 1))))
+                (and (fx= errors 2)
+                     (equal? (get) #vu8(97 98 99 100 101 102))
+                     (begin (close-port op) (port-closed? op)))))))
+        '(1 2 3 4 5 100)))
+    (append
+      (list (latin-1-codec))
+      (if (null? (cdr $te-codecs)) '() (list (iconv-codec "ISO-8859-1")))))
+  (let-values ([(op get) (open-bytevector-output-port (make-transcoder (latin-1-codec) 'none 'raise))])
+    (put-string op "ab\x3bb;cd")
+    (and (guard (c [(i/o-encoding-error? c) #t]) (close-port op) #f)
+         (begin (flush-output-port op) (equal? (get) #vu8(97 98 99 100)))
+         (begin (close-port op) (port-closed? op))))
+  (begin
+    (call-with-port
+      (open-file-output-port "testfile.ss" (file-options replace) 'line (make-transcoder (latin-1-codec) 'none 'raise))
+      (lambda (op)
+        (guard (c [(i/o-encoding-error? c) (void)]) (put-string op "ab\x3bb;cd\n"))
+        (put-string op "ef\n")))
+    (equal? (call-with-port (open-file-input-port "testfile.ss") get-bytevector-all)
+            #vu8(97 98 101 102 10)))
+)
+
+(mat iconv-char-ready
+ ; char-ready? does not lose the characters before an incomplete one
+  (or (null? (cdr $te-codecs)) ; no iconv
+      (windows?)
+      (let-values ([(op ip ep pid)
+                    (open-process-ports "printf 'ab\\342'; read x; printf '\\202\\254cd'" 'block
+                      (make-transcoder (iconv-codec "UTF-8") 'none 'replace))])
+        (let wait ([n 0])
+          (unless (or (char-ready? ip) (fx= n 1000))
+            (sleep (make-time 'time-duration 10000000 0))
+            (wait (fx+ n 1))))
+        (put-string op "\n")
+        (flush-output-port op)
+        (let ([s (get-string-all ip)])
+          (close-port op)
+          (close-port ip)
+          (close-port ep)
+          (equal? s "ab\x20ac;cd"))))
+)
+
+(mat output-port-length
+ ; setting the length of a port with an empty buffer
+  (let-values ([(op get) (open-bytevector-output-port)])
+    (set-port-length! op 287)
+    (and (eqv? (port-length op) 287)
+         (eqv? (port-position op) 0)
+         (begin (put-u8 op 7) #t)
+         (let ([bv (get)])
+           (and (eqv? (bytevector-length bv) 287)
+                (eqv? (bytevector-u8-ref bv 0) 7)))))
+  (let-values ([(op get) (open-bytevector-output-port)])
+    (set-port-length! op 287)
+    (and (eqv? (bytevector-length (get)) 287)
+         (eqv? (bytevector-length (bytevector)) 0)
+         (equal? (get) #vu8())))
+  (let-values ([(op get) (open-string-output-port)])
+    (set-port-length! op 5000)
+    (and (eqv? (string-length (get)) 5000)
+         (eqv? (string-length (string-append)) 0)
+         (equal? (get) "")))
+  (let-values ([(op get) (open-bytevector-output-port)])
+    (truncate-port op 300)
+    (put-bytevector op #vu8(1 2))
+    (let ([bv (get)])
+      (and (eqv? (bytevector-length bv) 302)
+           (eqv? (bytevector-u8-ref bv 300) 1)
+           (eqv? (bytevector-u8-ref bv 301) 2))))
+  (error? ; cannot extend buffer
+    (let-values ([(op get) (open-bytevector-output-port)])
+      (set-port-length! op (greatest-fixnum))))
+  (error? ; cannot extend buffer
+    (let-values ([(op get) (open-bytevector-output-port)])
+      (set-port-position! op (greatest-fixnum))
+      (put-u8 op 1)))
+  (error? ; cannot extend buffer
+    (let-values ([(op get) (open-string-output-port)])
+      (set-port-length! op (greatest-fixnum))))
+  (error? ; cannot extend buffer
+    (let-values ([(op get) (open-string-output-port)])
+      (set-port-position! op (greatest-fixnum))
+      (put-char op #\a)))
+)
+
+(mat custom-textual-input/output-peek
+  (let* ([s "hi"]
+         [p (make-custom-textual-input/output-port "io"
+              (lambda (str start n)
+                (let ([n (fxmin n (string-length s))])
+                  (string-copy! s 0 str start n)
+                  (set! s (substring s n (string-length s)))
+                  n))
+              (lambda (str start n) (errorf #f "unexpected write"))
+              #f #f #f)])
+    (and (eqv? (peek-char p) #\h)
+         (eqv? (get-char p) #\h)
+         (eqv? (get-char p) #\i)
+         (eof-object? (peek-char p))
+         (eof-object? (get-char p))))
+)
+
 (mat utf-16-BOMs
   (parameters
    [transcoded-port-buffer-size 1 (transcoded-port-buffer-size)]
