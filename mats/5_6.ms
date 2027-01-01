@@ -687,6 +687,19 @@
        (vector-copy! $v2 1 $v2 1 7)
        (and (equal? $v1 '#(1 253 252 251))
             (equal? $v2 '#(255 254 254 253 1 253 247 253 247))))
+
+     ; destination must be mutable
+     (let ([v (vector->immutable-vector (vector 1 2 3))])
+       (and (guard (c [(and (who-condition? c) (eq? (condition-who c) 'vector-copy!)
+                            (equal? (condition-message c) "~s is not a mutable vector"))
+                       #t])
+              (#2%vector-copy! (vector 7 8 9) 0 v 0 3)
+              #f)
+            (equal? v '#(1 2 3))
+            ; immutable source is ok
+            (let ([v2 (vector 7 8 9)])
+              (vector-copy! v 0 v2 1 2)
+              (equal? v2 '#(7 1 2)))))
  )
 
 (mat fxvector

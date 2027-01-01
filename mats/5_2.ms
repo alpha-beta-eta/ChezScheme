@@ -371,6 +371,17 @@
     ;; inline loop forever
     (procedure? (parameterize ([optimize-level 3])
                   (compile '(lambda (p) (list-ref p -985)))))
+    ;; index can be a bignum, and the compiler must not assume otherwise
+    (equal?
+      (parameterize ([enable-cp0 #t] [enable-type-recovery #t])
+        ((compile '(lambda (ls i) (let ([x (list-ref ls i)]) (if (eq? x 'a) (list x (fixnum? i) (bignum? i)) x))))
+         cyclic-list (expt 2 1000)))
+      '(a #f #t))
+    (equal?
+      (parameterize ([enable-cp0 #t] [enable-type-recovery #t])
+        ((compile `(lambda (ls) (let ([x (list-ref ls ,(expt 2 1000))]) (list x 'after))))
+         cyclic-list))
+      '(a after))
  )
 
 (mat list-tail
@@ -415,6 +426,17 @@
     ;; inline loop forever
     (procedure? (parameterize ([optimize-level 3])
                   (compile '(lambda (p) (list-tail p -985)))))
+    ;; index can be a bignum, and the compiler must not assume otherwise
+    (equal?
+      (parameterize ([enable-cp0 #t] [enable-type-recovery #t])
+        ((compile '(lambda (ls i) (let ([x (list-tail ls i)]) (if (pair? x) (list (car x) (fixnum? i) (bignum? i)) x))))
+         cyclic-list (expt 2 1000)))
+      '(a #f #t))
+    (equal?
+      (parameterize ([enable-cp0 #t] [enable-type-recovery #t])
+        ((compile `(lambda (ls) (let ([x (list-tail ls ,(expt 2 1000))]) (list (car x) 'after))))
+         cyclic-list))
+      '(a after))
  )
 
 (mat list-head

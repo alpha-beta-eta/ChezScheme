@@ -3430,6 +3430,67 @@
     5))
   )
 
+(mat commonize
+  (begin
+    ;; creates two procedures that differ only in their last expressions
+    (define commonize-two
+      (lambda (e1 e2)
+        `(lambda (h k)
+           (letrec ([a (lambda (x y) (k 1 x) (k 2 y) (k 3 x y) (k 4 x y) (k 5 x y) ,e1)]
+                    [b (lambda (x y) (k 1 x) (k 2 y) (k 3 x y) (k 4 x y) (k 5 x y) ,e2)])
+             (k a b)
+             (k b a)
+             (list a b)))))
+    (define-syntax with-commonize
+      (syntax-rules ()
+        [(_ e)
+         (parameterize ([commonization-level 9] [optimize-level 2] [enable-cp0 #t]
+                        [#%$suppress-primitive-inlining #f])
+           e)]))
+    #t)
+  ;; procedures that differ in a primitive argument
+  (equal?
+    (let ([ls ((with-commonize (compile (commonize-two '(h car x) '(h cdr x))))
+               (lambda (p x) (p x))
+               (lambda args #f))])
+      (list ((car ls) '(1 . 2) 0) ((cadr ls) '(1 . 2) 0)))
+    '(1 2))
+  ;; a checked call is not replaced by an unchecked one
+  (andmap
+    (lambda (e1 e2 sel)
+      (guard (c [(and (message-condition? c)
+                      (equal? (condition-message c) "attempt to apply non-procedure ~s"))
+                 #t])
+        ((sel ((with-commonize (compile (commonize-two e1 e2))) 5 (lambda args #f))) 1 2)
+        #f))
+    '((#3%$app h x y) (h x y))
+    '((h x y) (#3%$app h x y))
+    (list cadr car))
+  ;; type argument of $object-set! stays constant
+  (let f ([x (with-commonize
+               (expand/optimize
+                 (commonize-two '(#3%$object-set! 'integer-32 x 9 y)
+                                '(#3%$object-set! 'integer-64 x 9 y))))])
+    (or (not (pair? x))
+        (if (equal? (car x) '#3%$object-set!)
+            (and (pair? (cadr x)) (eq? (caadr x) 'quote))
+            (and (f (car x)) (f (cdr x))))))
+  )
+
+(mat cpletrec-single-value
+  ;; assignment to an unreferenced variable still checks for a single value
+  (begin
+    (define cpletrec-two-values (lambda () (values 1 2)))
+    (define cpletrec-run
+      (lambda (e)
+        (parameterize ([run-cp0 (lambda (cp0 x) x)] [optimize-level 2])
+          (guard (c [else 'exn]) (eval e)))))
+    #t)
+  (eq? (cpletrec-run '(let ([x 1]) (set! x (cpletrec-two-values)) 5)) 'exn)
+  (eqv? (cpletrec-run '(let ([x 1]) (set! x (car (list 1 2))) 5)) 5)
+  (eqv? (cpletrec-run '(let ([x 1]) (set! x 2) 5)) 5)
+  )
+
 (mat uncprep-app-variants
   (parameterize ([enable-cp0 #t])
     (equivalent-expansion?

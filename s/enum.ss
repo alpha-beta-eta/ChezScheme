@@ -81,7 +81,12 @@ an-enum-set:
   (define get-sym->index (csv7:record-field-accessor enum-base-rtd 'sym->index))
   (define get-index->sym (csv7:record-field-accessor enum-base-rtd 'index->sym))
   (define get-members    (csv7:record-field-accessor enum-parent-rtd 'members))
-  (define members-universe -1) ;; All bits set
+
+  ;; The bit mask of an enum-set has no bits set beyond those that
+  ;; correspond to symbols in the universe, so that sets with the same
+  ;; elements have the same mask
+  (define (universe-members index->sym)
+    (- (ash 1 (vector-length index->sym)) 1))
 
 ;;;;;;;;
 
@@ -179,7 +184,7 @@ an-enum-set:
                      #f ; no alt-pm
                      sym->index
                      index->sym)])
-              (make-enum-set this-enum-rtd members-universe)))))))
+              (make-enum-set this-enum-rtd (universe-members index->sym))))))))
 
 ;;;;;;;;;
 ;; Misc functions
@@ -188,7 +193,8 @@ an-enum-set:
 
   (set! enum-set-universe
     (lambda (enum-set)
-      (make-enum-set (enum-set-rtd 'enum-set-universe enum-set) -1)))
+      (let ([rtd (enum-set-rtd 'enum-set-universe enum-set)])
+        (make-enum-set rtd (universe-members (get-index->sym rtd))))))
   (set! enum-set-indexer
     (lambda (enum-set)
       (let ([sym->index (get-sym->index (enum-set-rtd 'enum-set-indexer enum-set))])
@@ -289,7 +295,9 @@ an-enum-set:
   (set! enum-set-complement
     (lambda (enum-set)
       (let ([rtd (enum-set-rtd 'enum-set-complement enum-set)])
-        (make-enum-set rtd (lognot (get-members enum-set))))))
+        (make-enum-set rtd
+          (logand (universe-members (get-index->sym rtd))
+                  (lognot (get-members enum-set)))))))
 
   (set! enum-set-projection
     (lambda (enum-set1 enum-set2)

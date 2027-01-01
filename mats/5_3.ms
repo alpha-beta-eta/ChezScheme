@@ -802,6 +802,12 @@
  )
 
 (mat number->string
+   ;; precision can be a bignum, and the compiler must not assume otherwise
+   (equal?
+     (parameterize ([enable-cp0 #t] [enable-type-recovery #t])
+       ((compile '(lambda (m) (let ([s (number->string 1.5 2 m)]) (if (eqv? (string-ref s 0) #\1) (list (string? s) (fixnum? m) (bignum? m)) s))))
+        (expt 2 100)))
+     '(#t #f #t))
   (error? ; not a number
     (number->string 'a))
   (error? ; not a number

@@ -248,7 +248,7 @@
   (imag-part [sig [(number) -> (real)]] [flags arith-op mifoldable discard safeongoodargs ieee r5rs])
   (magnitude [sig [(number) -> (real)]] [flags arith-op mifoldable discard safeongoodargs ieee r5rs])
   (angle [sig [(number) -> (real)]] [flags arith-op mifoldable discard ieee r5rs]) ; not safeongoodargs due to 0
-  ((r6rs: number->string) [sig [(number) (number sub-ufixnum) (number sub-ufixnum sub-ufixnum) -> (string)]] [flags alloc ieee r5rs]) ; radix restricted to 2, 4, 8, 16
+  ((r6rs: number->string) [sig [(number) (number sub-ufixnum) (number sub-ufixnum sub-uint) -> (string)]] [flags alloc ieee r5rs]) ; radix restricted to 2, 4, 8, 16
   ((r6rs: string->number) [sig [(string) (string sub-ufixnum) -> (maybe-number)]] [flags discard ieee r5rs]) ; radix restricted to 2, 4, 8, 16
   (not [sig [(ptr) -> (boolean)]] [pred false] [flags pure unrestricted mifoldable discard ieee r5rs cp02])
   (boolean? [sig [(ptr) -> (boolean)]] [pred boolean] [flags pure unrestricted mifoldable discard ieee r5rs])
@@ -292,8 +292,8 @@
   (length [sig [(list) -> (length)]] [flags mifoldable discard true ieee r5rs])
   (append [sig [() -> (null)] [(list ... ptr) -> (ptr)]] [flags discard ieee r5rs cp02])
   (reverse [sig [(list) -> (list)]] [flags alloc ieee r5rs])
-  (list-tail [sig [(ptr sub-index) -> (ptr)]] [flags mifoldable discard ieee r5rs])
-  (list-ref [sig [(pair sub-index) -> (ptr)]] [flags mifoldable discard ieee r5rs cp02])
+  (list-tail [sig [(ptr sub-uint) -> (ptr)]] [flags mifoldable discard ieee r5rs])
+  (list-ref [sig [(pair sub-uint) -> (ptr)]] [flags mifoldable discard ieee r5rs cp02])
   (map [sig [(procedure list list ...) -> (list)]] [flags cp02 cp03 ieee r5rs true])
   (for-each [sig [(procedure list list ...) -> (ptr ...)]] [flags cp02 cp03 ieee r5rs])
   (symbol? [sig [(ptr) -> (boolean)]] [pred symbol] [flags pure unrestricted mifoldable discard ieee r5rs])
@@ -1592,7 +1592,7 @@
   (new-cafe [sig [() (procedure) -> (ptr ...)]] [flags])
   (nonnegative? [sig [(real) -> (boolean)]] [pred ureal] [flags pure mifoldable discard safeongoodargs cptypes2])
   (nonpositive? [sig [(real) -> (boolean)]] [pred dreal] [flags pure mifoldable discard safeongoodargs cptypes2])
-  (number->string [sig [(number) (number sub-ufixnum) (number sub-ufixnum sub-ufixnum) -> (string)]] [flags alloc])  ; radix not restricted to 2, 4, 8, 16
+  (number->string [sig [(number) (number sub-ufixnum) (number sub-ufixnum sub-uint) -> (string)]] [flags alloc])  ; radix not restricted to 2, 4, 8, 16
   (object-backreferences [sig [() -> (list)]] [flags alloc])
   (object-counts [sig [() -> (list)]] [flags alloc])
   (object->reference-address [sig [(ptr) -> (uint)]] [flags])

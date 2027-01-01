@@ -149,4 +149,37 @@
 
   (equal? #t (enum-set? (make-enumeration '(a b c))))
   (equal? #f (enum-set? 1))
+
+  ;; sets with the same elements are equal, no matter how they're created
+  (let* ([u (make-enumeration '(a b c))]
+         [c (enum-set-constructor u)]
+         [same? (lambda (s1 s2)
+                  (and (enum-set=? s1 s2)
+                       (enum-set=? s2 s1)
+                       (enum-set-subset? s1 s2)
+                       (enum-set-subset? s2 s1)))])
+    (and (same? u (c '(a b c)))
+         (same? (enum-set-universe (c '(a))) (c '(a b c)))
+         (same? (enum-set-complement u) (c '()))
+         (same? (enum-set-complement (c '(a b c))) (c '()))
+         (same? (enum-set-complement (c '())) u)
+         (same? (enum-set-complement (c '(a))) (c '(b c)))
+         (same? (enum-set-complement (enum-set-complement (c '(a)))) (c '(a)))
+         (same? (enum-set-difference u (c '(a))) (c '(b c)))
+         (same? (enum-set-union (c '(a)) (c '(b c))) u)
+         (same? (enum-set-intersection u (c '(b))) (c '(b)))
+         (not (enum-set=? u (c '(a b))))
+         (not (enum-set-subset? u (c '(a b))))
+         (enum-set-subset? (c '(a b)) u)))
+  ;; universe that doesn't fit in a fixnum mask
+  (let* ([syms (map (lambda (i) (string->symbol (format "s~a" i))) (iota 100))]
+         [u (make-enumeration syms)]
+         [c (enum-set-constructor u)])
+    (and (enum-set=? u (c syms))
+         (enum-set=? (enum-set-complement (c (list (car syms)))) (c (cdr syms)))
+         (equal? (enum-set->list (enum-set-complement (c (cdr syms)))) (list (car syms)))))
+  ;; empty universe
+  (let ([u (make-enumeration '())])
+    (and (enum-set=? u (enum-set-complement u))
+         (null? (enum-set->list u))))
  )

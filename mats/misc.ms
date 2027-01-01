@@ -2169,6 +2169,18 @@
     (eq? (cost-center-name cc) 'foo)
     (string=? (format "~a" cc) "#<cost center foo>"))
 
+  ; printed allocation count is in bytes, like cost-center-allocation-count
+  (let ([cc (make-cost-center)]
+        [th (parameterize ([generate-allocation-counts #t]
+                           [generate-instruction-counts #f])
+              (compile '(lambda ()
+                          (let f ([i 0] [ls '()])
+                            (if (fx= i 100) ls (f (fx+ i 1) (cons i ls)))))))])
+    (with-cost-center cc th)
+    (and (> (cost-center-allocation-count cc) 0)
+         (string=? (format "~a" cc)
+                   (format "#<cost center a=~a>" (cost-center-allocation-count cc)))))
+
   ;;; instruction cost center tests
   ((lambda (x)
      (<= 5 x 50))
