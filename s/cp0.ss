@@ -1497,8 +1497,8 @@
                                   ;; or a way to tie a loop:
                                   (preinfo->single-valued preinfo x)]
                                  [(call ,preinfo0 ,pr (case-lambda ,preinfo ,cl* ...) ,e ...)
-                                  (or (eq? (primref-name pr) 'make-wrapper-procedure)
-                                      (eq? (primref-name pr) 'make-arity-wrapper-procedure))
+                                  (guard (or (eq? (primref-name pr) 'make-wrapper-procedure)
+                                             (eq? (primref-name pr) 'make-arity-wrapper-procedure)))
                                   (preinfo->single-valued preinfo x)]
                                  [else #f])))]
                        ;; Recognize call to a loop, and use the loop's prelex in that case:
@@ -4292,7 +4292,8 @@
                             (residualize-seq '() (list ?x ?rtd) ctxt)
                             true-rec]
                            [(record ,rtd ,rtd-expr ,e* ...)
-                            (obviously-incompatible? rtd d0)
+                            ; if rtd is a ctrtd, it might turn out to be the same as d0 at run time
+                            (guard (or (not (ctrtd? rtd)) (obviously-incompatible? rtd d0)))
                             (residualize-seq '() (list ?x ?rtd) ctxt)
                             false-rec]
                            [else (abandon-ship xval xres d0)]))))]
@@ -5134,10 +5135,10 @@
         [(?x)
          (nanopass-case (Lsrc Expr) (result-exp (value-visit-operand! ?x))
            [(immutable-list (,e* ...) ,e)
-            (and (>= (length e*) 2))
+            (and (>= (length e*) 2)
                  (begin
                    (residualize-seq '() (list ?x) ctxt)
-                   (make-nontail (app-ctxt ctxt) (cadr e*)))]
+                   (make-nontail (app-ctxt ctxt) (cadr e*))))]
            [(call ,preinfo ,pr ,e* ...)
             (guard (eq? (primref-name pr) 'list) (>= (length e*) 2))
             (residualize-seq (list ?x) '() ctxt)
@@ -5242,7 +5243,7 @@
                  (guard (fixnum? d)
                    (and (fx>= d 0)
                         (let ([n (length e*)])
-                          (if (eq? pr 'list) (fx< d n) (fx< d (fx- n 1))))))
+                          (if (eq? (primref-name pr) 'list) (fx< d n) (fx< d (fx- n 1))))))
                  (doref ctxt ?x ?i e* d true)]
                 [else #f])]
              [else #f])]))
@@ -5559,9 +5560,10 @@
                 [else #f]))
        (let ([e1 (cp0 e1 ctxt env sc wd name moi)])
          (if (app-used ctxt)
-             (make-1seq ctxt (make-seq* 'ignored (list e2 e3)) e1)
+             ; e2 is a constant, so only e3 needs to be kept
+             (make-1seq ctxt (cp0 e3 'ignored env sc wd #f moi) e1)
              (let ([e2 (cp0 e2 'value env sc wd #f moi)]
-                   [e3 (cp0 e2 'value env sc wd #f moi)])
+                   [e3 (cp0 e3 'value env sc wd #f moi)])
                `(call ,preinfo ,pr ,e1 ,e2 ,e3))))]
       [(call ,preinfo ,pr ,e1 ,e2 ,e3)
        ;; discard unused, non-error wrapper construction

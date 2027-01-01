@@ -2556,6 +2556,19 @@
       (expand/optimize
         '(list-ref (list* 1 2 3) 1)))
     2)
+  ; last element of a list
+  (equivalent-expansion?
+    (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f] [optimize-level (max (optimize-level) 2)])
+      (expand/optimize
+        '(list-ref (list 1 2 3) 2)))
+    3)
+  ; tail of a list*, which is not an element
+  (not
+    (equivalent-expansion?
+      (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f] [optimize-level (max (optimize-level) 2)])
+        (expand/optimize
+          '(list-ref (list* 1 2 3) 2)))
+      3))
   (equivalent-expansion?
     (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f] [optimize-level (max (optimize-level) 2)])
       (expand/optimize
@@ -3366,7 +3379,20 @@
                                                #f)))))
 
    (procedure-known-single-valued? car)
-   (procedure-known-single-valued? cons))
+   (procedure-known-single-valued? cons)
+
+   ;; a primitive applied to a single-valued procedure doesn't
+   ;; necessarily produce a single-valued procedure
+   (equivalent-expansion?
+    (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f])
+      (expand/optimize '(lambda (l h)
+                          (let ([f (#2%apply (lambda (y z) y) l)])
+                            (h f)
+                            (let ([x (f)]) x)))))
+    '(lambda (l h)
+       (let ([f (#2%apply (lambda (y z) y) l)])
+         (h f)
+         (#3%$value (f))))))
 
 (mat make-wrapper-procedure
   (equivalent-expansion?
@@ -3428,6 +3454,65 @@
       ;; arity mismatch:
       (expand/optimize '((make-arity-wrapper-procedure (lambda (x) x) 1 'ok) 5)))
     5))
+  )
+
+(mat make-wrapper-procedure-unknown
+  ;; wrapper is applied immediately, but the wrapped procedure is not inlined
+  (equivalent-expansion?
+   (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f])
+     (expand/optimize '(lambda (f g x) ((#2%make-wrapper-procedure f 2 (g)) x))))
+   '(lambda (f g x) ((#2%make-wrapper-procedure f 2 (g)) x)))
+  (equivalent-expansion?
+   (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f])
+     (expand/optimize '(lambda (f g x) ((#2%make-arity-wrapper-procedure f 2 (g)) x))))
+   '(lambda (f g x) ((#2%make-arity-wrapper-procedure f 2 (g)) x)))
+  (equal?
+   (let ([called? #f])
+     (let ([v ((lambda (f g x) ((make-wrapper-procedure f 2 (g)) x))
+               (lambda (x) (list x))
+               (lambda () (set! called? #t) 'data)
+               5)])
+       (list v called?)))
+   '((5) #t))
+  ;; wrapped procedure is inlined, but the data expression must be kept
+  (equivalent-expansion?
+   (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f] [optimize-level 2])
+     (expand/optimize '(lambda (g) ((make-wrapper-procedure (lambda (x) (list x)) 2 (g)) 5))))
+   '(lambda (g) (#3%$value (g)) (#2%list 5)))
+  (equal?
+   (let ([n 0])
+     (let ([v ((lambda (g)
+                 (let ([data (lambda () (g) (g))])
+                   ((make-arity-wrapper-procedure (lambda (x) (list x)) 2 (data)) 5)))
+               (lambda () (set! n (+ n 1)) n))])
+       (list v n)))
+   '((5) 2))
+  )
+
+(mat cp0-record?-unknown-uid
+  ;; the rtd created at run time is the same as the quoted one, but cp0
+  ;; can't tell, because it doesn't know the uid
+  (begin
+    (define cp0-uu-rtd
+      (make-record-type-descriptor 'cp0-uu #f 'cp0-uu-0f7c2a5e #f #f '#((immutable x))))
+    (define cp0-uu-check
+      (lambda (fields)
+        (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f])
+          (eval `(lambda (uid)
+                   (let ([rtd (make-record-type-descriptor 'cp0-uu #f uid #f #f ',fields)])
+                     (record? (#%$record rtd 1) ',cp0-uu-rtd)))))))
+    #t)
+  ((cp0-uu-check '#((immutable x))) 'cp0-uu-0f7c2a5e)
+  (not ((cp0-uu-check '#((immutable x))) 'cp0-uu-other-0f7c2a5e))
+  (not ((cp0-uu-check '#((mutable x))) 'cp0-uu-mutable-0f7c2a5e))
+  ;; still folds when both rtds are known
+  (equivalent-expansion?
+   (let* ([p (make-record-type-descriptor 'cp0-uu-p #f 'cp0-uu-p-0f7c2a5e #f #f '#())]
+          [a (make-record-type-descriptor 'cp0-uu-a p 'cp0-uu-a-0f7c2a5e #f #f '#((mutable x)))]
+          [b (make-record-type-descriptor 'cp0-uu-b p 'cp0-uu-b-0f7c2a5e #f #f '#((mutable x)))])
+     (parameterize ([enable-cp0 #t] [#%$suppress-primitive-inlining #f])
+       (expand/optimize `(record? (#%$record ',a 1) ',b))))
+   #f)
   )
 
 (mat uncprep-app-variants
