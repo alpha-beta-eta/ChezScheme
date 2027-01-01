@@ -118,7 +118,12 @@
                (lambda (x1)
                  (cond
                    [(and (eq? x1 %zero) (or (signed9? imm)
-                                            (aligned-offset? imm)))
+                                            (and (aligned-offset? imm)
+                                                 ;; an `fp` reference can be used for a single-precision
+                                                 ;; load or store, where the offset is scaled by 4
+                                                 ;; instead of 8, so it has a smaller range
+                                                 (or (not (eq? type 'fp))
+                                                     (aligned-offset? imm 2)))))
                     (return x0 %zero imm type)]
                    [(and (not (eq? x1 %zero)) (unsigned12? imm))
                     (let ([u (make-tmp 'u)])
@@ -3449,7 +3454,8 @@
                             ;; shift double-sized registers into float-sized elements
                             (loop types cats
                                   (cons (let ([proc (load-stack-address float-reg-offset)]
-                                              [members ($ftd->members ftd)])
+                                              ;; one member per register, as in `hfa-register-count`
+                                              [members (filter-union ($ftd->members ftd))])
                                           (cond
                                            [(or (null? (cdr members))
                                                 (double-member? (car members)))
