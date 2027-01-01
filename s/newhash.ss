@@ -132,17 +132,27 @@ Documentation notes:
         [(and (bignum? k) (>= k 0)) (fxsll 1 maxbits)]
         [else ($oops who "invalid size argument ~s" k)])))
 
+  ;; In a weak or ephemeron table, a bucket can still hold weak pairs whose
+  ;; keys have been reclaimed; don't pass #!bwp to the user's procedure.
+  ;; The caller must extract `k` once and then use only that value, since
+  ;; a collection can change the car of the weak pair at any time.
+  (define-syntax key-equiv?
+    (syntax-rules ()
+      [(_ h equiv? k x)
+       (and (not (and (eq? k #!bwp) (gen-ht-eqht h)))
+            (equiv? k x))]))
+
   (define $gen-hashtable-ref
     (lambda (h x v who)
       (let ([vec (ht-vec h)] [equiv? (gen-ht-equiv? h)])
         (let loop ([b (vector-ref vec (do-hash (gen-ht-hash h) x (fx- (vector-length vec) 1) who))])
           (if (null? b)
               v
-              (let ([a (car b)])
-                (if (equiv? (car a) x)
+              (let* ([a (car b)] [k (car a)])
+                (if (key-equiv? h equiv? k x)
                     (let ([eqht (gen-ht-eqht h)])
                       (if eqht
-                          (eq-hashtable-ref eqht (car a) v)
+                          (eq-hashtable-ref eqht k v)
                           (cdr a)))
                     (loop (cdr b)))))))))
 
@@ -152,11 +162,11 @@ Documentation notes:
         (let loop ([b (vector-ref vec (do-hash (gen-ht-hash h) x (fx- (vector-length vec) 1) who))])
           (if (null? b)
               #f
-              (let ([a (car b)])
-                (if (equiv? (car a) x)
+              (let* ([a (car b)] [k (car a)])
+                (if (key-equiv? h equiv? k x)
                     (let ([eqht (gen-ht-eqht h)])
                       (if eqht
-                          (eq-hashtable-ref-cell eqht (car a))
+                          (eq-hashtable-ref-cell eqht k)
                           a))
                     (loop (cdr b)))))))))
 
@@ -165,7 +175,7 @@ Documentation notes:
       (let ([vec (ht-vec h)] [equiv? (gen-ht-equiv? h)])
         (let loop ([b (vector-ref vec (do-hash (gen-ht-hash h) x (fx- (vector-length vec) 1) who))])
           (and (not (null? b))
-               (or (equiv? (caar b) x)
+               (or (let ([k (caar b)]) (key-equiv? h equiv? k x))
                    (loop (cdr b))))))))
 
   (module ($gen-hashtable-set! $gen-hashtable-update! $gen-hashtable-cell $gen-hashtable-delete!)
@@ -218,14 +228,16 @@ Documentation notes:
                         [else
                          (vector-set! vec idx (cons (cons x v) bucket))])
                       (incr-size! h eqht vec who))
-                    (let ([a (car b)])
-                      (if (equiv? (car a) x)
+                    (let* ([a (car b)] [k (car a)])
+                      (if (key-equiv? h equiv? k x)
                           (let ([eqht (gen-ht-eqht h)])
                             (if eqht
-                                (eq-hashtable-set! eqht (car a) v)
+                                (eq-hashtable-set! eqht k v)
                                 (set-cdr! a v)))
                           (loop (cdr b)))))))))))
 
+    ;; Since `p` can modify the table, check after calling it that the bucket
+    ;; is still as expected, and start over with `$gen-hashtable-set!` if not.
     (define $gen-hashtable-update!
       (lambda (h x p v who)
         (let ([vec (ht-vec h)] [equiv? (gen-ht-equiv? h)])
@@ -233,21 +245,27 @@ Documentation notes:
             (let ([bucket (vector-ref vec idx)])
               (let loop ([b bucket])
                 (if (null? b)
-                    (let ([eqht (gen-ht-eqht h)])
+                    (let ([v (p v)] [eqht (gen-ht-eqht h)])
                       (cond
-                        [eqht
-                         (eq-hashtable-set! eqht x (p v))
-                         (vector-set! vec idx (cons (weak-cons x '()) bucket))]
+                        [(not (and (eq? (ht-vec h) vec) (eq? (vector-ref vec idx) bucket)))
+                         ($gen-hashtable-set! h x v who)]
                         [else
-                         (vector-set! vec idx (cons (cons x (p v)) bucket))])
-                      (incr-size! h eqht vec who))
-                    (let ([a (car b)])
-                      (if (equiv? (car a) x)
-                          (let ([eqht (gen-ht-eqht h)])
-                            (if eqht
-                                (let ([c (eq-hashtable-cell eqht (car a) v)])
-                                  (set-cdr! c (p (cdr c))))
-                                (set-cdr! a (p (cdr a)))))
+                         (cond
+                           [eqht
+                            (eq-hashtable-set! eqht x v)
+                            (vector-set! vec idx (cons (weak-cons x '()) bucket))]
+                           [else
+                            (vector-set! vec idx (cons (cons x v) bucket))])
+                         (incr-size! h eqht vec who)]))
+                    (let* ([a (car b)] [k (car a)])
+                      (if (key-equiv? h equiv? k x)
+                          (let* ([eqht (gen-ht-eqht h)]
+                                 [v (p (if eqht (eq-hashtable-ref eqht k v) (cdr a)))])
+                            (cond
+                              [(not (and (eq? (ht-vec h) vec) (memq a (vector-ref vec idx))))
+                               ($gen-hashtable-set! h x v who)]
+                              [eqht (eq-hashtable-set! eqht k v)]
+                              [else (set-cdr! a v)]))
                           (loop (cdr b)))))))))))
 
     (define $gen-hashtable-cell
@@ -269,11 +287,11 @@ Documentation notes:
                                    a)])])
                       (incr-size! h eqht vec who)
                       a)
-                    (let ([a (car b)])
-                      (if (equiv? (car a) x)
+                    (let* ([a (car b)] [k (car a)])
+                      (if (key-equiv? h equiv? k x)
                           (let ([eqht (gen-ht-eqht h)])
                             (if eqht
-                                (eq-hashtable-cell eqht (car a) v)
+                                (eq-hashtable-cell eqht k v)
                                 a))
                           (loop (cdr b)))))))))))
 
@@ -283,10 +301,10 @@ Documentation notes:
           (let ([idx (do-hash (gen-ht-hash h) x (fx- (vector-length vec) 1) who)])
             (let loop ([b (vector-ref vec idx)] [p #f])
               (unless (null? b)
-                (let ([a (car b)])
-                  (if (equiv? (car a) x)
+                (let* ([a (car b)] [k (car a)])
+                  (if (key-equiv? h equiv? k x)
                       (let ([eqht (gen-ht-eqht h)])
-                        (when eqht (eq-hashtable-delete! eqht (car a)))
+                        (when eqht (eq-hashtable-delete! eqht k))
                         (if p (set-cdr! p (cdr b)) (vector-set! vec idx (cdr b)))
                         (decr-size! h eqht vec who))
                       (loop (cdr b) b))))))))))
@@ -1126,7 +1144,7 @@ Documentation notes:
 
   (set-who! hashtable-hash-function
     (lambda (h)
-      (unless (xht? h) ($oops who "~s is not an eq hashtable" h))
+      (unless (xht? h) ($oops who "~s is not a hashtable" h))
       (case (xht-type h)
         [(eq eqv) #f]
         [(symbol) symbol-hash]
@@ -1134,7 +1152,7 @@ Documentation notes:
 
   (set-who! hashtable-equivalence-function
     (lambda (h)
-      (unless (xht? h) ($oops who "~s is not an eq hashtable" h))
+      (unless (xht? h) ($oops who "~s is not a hashtable" h))
       (case (xht-type h)
         [(eq) eq?]
         [(symbol) (symbol-ht-equiv? h)]
@@ -1256,9 +1274,11 @@ Documentation notes:
                                       (lambda (v)
                                         (if (fx<= new-i 0)
                                             0
-                                            (let-values ([(sub-hc sub-i) (f v 0 i)])
-                                              (set! new-i sub-i)
-                                              sub-hc))))])
+                                            ;; split the remaining fuel as for pairs and vectors
+                                            (let ([i/2 (fxsrl (fx+ new-i 1) 1)])
+                                              (let-values ([(sub-hc sub-i) (f v 0 i/2)])
+                                                (set! new-i (fx+ (fx- new-i i/2) sub-i))
+                                                sub-hc)))))])
                         (let ([hc (update hc (if (fixnum? sub-hc)
                                                  sub-hc
                                                  (modulo (abs sub-hc) (greatest-fixnum))))])

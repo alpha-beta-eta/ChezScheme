@@ -301,6 +301,18 @@
    (eqv? (string->number "22" 35) (string->number "72"))
    (eqv? (string->number "#35r22" 17) (string->number "72"))
 
+  ; no exact infinities or nans, including in complex numbers
+   (not (string->number "#e+inf.0"))
+   (not (string->number "#e+inf.0+i"))
+   (not (string->number "#e1+inf.0i"))
+   (not (string->number "#e+nan.0"))
+   (not (string->number "#e+nan.0+i"))
+   (not (string->number "#e-nan.0-2i"))
+   (not (string->number "#e1+nan.0i"))
+   (not (string->number "#e+nan.0@1"))
+   (number? (string->number "+nan.0+i"))
+   (number? (string->number "1+nan.0i"))
+
   ; getting division by zero right
    (eqv? (string->number "0/0") #f)
    (== (string->number "0/0#") +nan.0)

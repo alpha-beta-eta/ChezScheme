@@ -4349,7 +4349,147 @@
     '(0 #t))
 )
 
+(mat hashtable-update!-reentrant
+ ; hashtable-update! must act like hashtable-set! of the result of calling
+ ; the procedure on the result of hashtable-ref, even if the procedure
+ ; itself modifies the table
+  (begin
+    (define $hu-ints (iota 100))
+    (define $hu-syms (map (lambda (i) (string->symbol (format "hu~s" i))) $hu-ints))
+    (define $hu-flonums (map inexact $hu-ints))
+    (define $hu-kinds
+      (list
+        (cons (lambda () (make-eq-hashtable)) $hu-ints)
+        (cons (lambda () (make-weak-eq-hashtable)) $hu-syms)
+        (cons (lambda () (make-eqv-hashtable)) $hu-flonums)
+        (cons (lambda () (make-weak-eqv-hashtable)) $hu-flonums)
+        (cons (lambda () (make-hashtable symbol-hash eq?)) $hu-syms)
+        (cons (lambda () (make-hashtable equal-hash equal?)) $hu-ints)
+        (cons (lambda () (make-weak-hashtable equal-hash equal?)) $hu-syms)
+        (cons (lambda () (make-ephemeron-hashtable equal-hash equal?)) $hu-syms)))
+    (define $hu-all
+      (lambda (ok?)
+        (andmap (lambda (kind) (ok? ((car kind)) (cadr kind) (cddr kind))) $hu-kinds)))
+    (define $hu-check
+      (lambda (ht k v k*)
+        (and (= (hashtable-size ht) (+ (length k*) 1))
+             (= (vector-length (hashtable-keys ht)) (+ (length k*) 1))
+             (equal? (hashtable-ref ht k #f) v)
+             (andmap (lambda (k) (eq? (hashtable-ref ht k #f) 'other)) k*))))
+    #t)
+ ; adds other keys while adding k
+  ($hu-all
+    (lambda (ht k k*)
+      (hashtable-update! ht k
+        (lambda (v)
+          (for-each (lambda (k) (hashtable-set! ht k 'other)) k*)
+          (list v))
+        'default)
+      ($hu-check ht k '(default) k*)))
+ ; adds other keys while updating k
+  ($hu-all
+    (lambda (ht k k*)
+      (hashtable-set! ht k 'old)
+      (hashtable-update! ht k
+        (lambda (v)
+          (for-each (lambda (k) (hashtable-set! ht k 'other)) k*)
+          (list v))
+        'default)
+      ($hu-check ht k '(old) k*)))
+ ; adds k itself while adding k
+  ($hu-all
+    (lambda (ht k k*)
+      (hashtable-update! ht k
+        (lambda (v) (hashtable-set! ht k 'inner) (list v))
+        'default)
+      ($hu-check ht k '(default) '())))
+ ; deletes k while updating k
+  ($hu-all
+    (lambda (ht k k*)
+      (for-each (lambda (k) (hashtable-set! ht k 'other)) k*)
+      (hashtable-set! ht k 'old)
+      (hashtable-update! ht k
+        (lambda (v) (hashtable-delete! ht k) (list v))
+        'default)
+      ($hu-check ht k '(old) k*)))
+ ; clears the table while updating k
+  ($hu-all
+    (lambda (ht k k*)
+      (for-each (lambda (k) (hashtable-set! ht k 'other)) k*)
+      (hashtable-set! ht k 'old)
+      (hashtable-update! ht k
+        (lambda (v) (hashtable-clear! ht) (list v))
+        'default)
+      ($hu-check ht k '(old) '())))
+ ; symbol whose hash is not set beforehand
+  (let ([ht (make-hashtable symbol-hash eq?)] [g (gensym)])
+    (hashtable-update! ht g
+      (lambda (v) (hashtable-set! ht g 'inner) (list v))
+      'default)
+    (and (= (hashtable-size ht) 1)
+         (equal? (hashtable-ref ht g #f) '(default))))
+)
+
+(mat weak-hashtable-reclaimed-keys
+ ; the equivalence procedure must not see #!bwp in place of a reclaimed key
+  (begin
+    (define $wrk-test
+      (lambda (make-ht op)
+        (let ([ht (make-ht string-hash
+                    (lambda (x y)
+                      (unless (and (string? x) (string? y))
+                        (errorf 'equiv "unexpected arguments ~s and ~s" x y))
+                      (string=? x y)))])
+          (do ([i 0 (+ i 1)]) ((= i 200))
+            (hashtable-set! ht (number->string i) i))
+          (collect 0 1)
+          (collect 1 2)
+          (do ([i 0 (+ i 1)]) ((= i 200) #t)
+            (op ht (number->string i))))))
+    (define $wrk-both
+      (lambda (op)
+        (and ($wrk-test make-weak-hashtable op)
+             ($wrk-test make-ephemeron-hashtable op))))
+    #t)
+  ($wrk-both (lambda (ht k) (hashtable-ref ht k #f)))
+  ($wrk-both (lambda (ht k) (hashtable-ref-cell ht k)))
+  ($wrk-both (lambda (ht k) (hashtable-contains? ht k)))
+  ($wrk-both (lambda (ht k) (hashtable-delete! ht k)))
+  ($wrk-both
+    (lambda (ht k)
+      (hashtable-set! ht k 'new)
+      (unless (eq? (hashtable-ref ht k #f) 'new) (errorf #f "set! failed"))))
+  ($wrk-both
+    (lambda (ht k)
+      (hashtable-update! ht k (lambda (v) 'new) #f)
+      (unless (eq? (hashtable-ref ht k #f) 'new) (errorf #f "update! failed"))))
+  ($wrk-both
+    (lambda (ht k)
+      (set-cdr! (hashtable-cell ht k #f) 'new)
+      (unless (eq? (hashtable-ref ht k #f) 'new) (errorf #f "cell failed"))))
+)
+
 (mat hash-functions
+ ; equal-hash on records limits the amount of work, but uses all fields
+  (begin
+    (define-record-type $hf-node (fields a b))
+    (define $hf-visits 0)
+    (record-type-hash-procedure (record-type-descriptor $hf-node)
+      (lambda (x hash)
+        (set! $hf-visits (+ $hf-visits 1))
+        (+ (hash ($hf-node-a x)) (* 3 (hash ($hf-node-b x))))))
+    (define $hf-tree
+      (lambda (n leaf)
+        (if (= n 0)
+            leaf
+            (make-$hf-node ($hf-tree (- n 1) leaf) ($hf-tree (- n 1) leaf)))))
+    #t)
+  (begin
+    (equal-hash ($hf-tree 12 'x))
+    (<= 1 $hf-visits 64))
+  (= (equal-hash ($hf-tree 3 'x)) (equal-hash ($hf-tree 3 'x)))
+  (not (= (equal-hash (make-$hf-node ($hf-tree 10 'x) 'y))
+          (equal-hash (make-$hf-node ($hf-tree 10 'x) 'z))))
  ; equal-hash
   (error? ; wrong argument count
     (equal-hash))

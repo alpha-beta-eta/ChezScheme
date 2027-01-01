@@ -1687,7 +1687,8 @@
                [idx (fxlogand (eq-hash x) (fx- (vector-length vec) 1))]
                [b (vector-ref vec idx)])
           (lookup-keyval x b
-            (lambda (a) (set-cdr! a (p (cdr a))))
+            ; go through do-set! even if x is found, since p can modify the table
+            (lambda (a) (do-set! h x (p (cdr a))))
             (do-set! h x (p v))))))
   
     (define-library-entry (eq-hashtable-delete! h x)
@@ -1795,39 +1796,40 @@
                 (incr-size! h vec)
                 a)))))
 
-    (define-library-entry (symbol-hashtable-set! h x v)
-      (let ([vec (ht-vec h)] [hc ($symbol-hash x)])
-        (if hc
-            (let ([idx (fxlogand hc (fx- (vector-length vec) 1))])
-              (let ([bucket (vector-ref vec idx)])
-                (let loop ([b bucket])
-                  (if (null? b)
-                      (begin
-                        (vector-set! vec idx (cons (cons x v) bucket))
-                        (incr-size! h vec))
-                      (let ([a (car b)])
-                        (if (eq? (car a) x) (set-cdr! a v) (loop (cdr b))))))))
-            (let ([idx (fxlogand (symbol-hash x) (fx- (vector-length vec) 1))])
-              (vector-set! vec idx (cons (cons x v) (vector-ref vec idx)))
-              (incr-size! h vec)))))
+    (let ()
+      (define do-set!
+        (lambda (h x v)
+          (let ([vec (ht-vec h)] [hc ($symbol-hash x)])
+            (if hc
+                (let ([idx (fxlogand hc (fx- (vector-length vec) 1))])
+                  (let ([bucket (vector-ref vec idx)])
+                    (let loop ([b bucket])
+                      (if (null? b)
+                          (begin
+                            (vector-set! vec idx (cons (cons x v) bucket))
+                            (incr-size! h vec))
+                          (let ([a (car b)])
+                            (if (eq? (car a) x) (set-cdr! a v) (loop (cdr b))))))))
+                (let ([idx (fxlogand (symbol-hash x) (fx- (vector-length vec) 1))])
+                  (vector-set! vec idx (cons (cons x v) (vector-ref vec idx)))
+                  (incr-size! h vec))))))
 
-    (define-library-entry (symbol-hashtable-update! h x p v)
-      (let ([vec (ht-vec h)] [hc ($symbol-hash x)])
-        (if hc
-            (let ([idx (fxlogand hc (fx- (vector-length vec) 1))])
-              (let ([bucket (vector-ref vec idx)])
-                (let loop ([b bucket])
+      (define-library-entry (symbol-hashtable-set! h x v)
+        (do-set! h x v))
+
+      (define-library-entry (symbol-hashtable-update! h x p v)
+        ; always finish with do-set!, since p can modify the table
+        (let ([hc ($symbol-hash x)])
+          (if hc
+              (let ([vec (ht-vec h)])
+                (let loop ([b (vector-ref vec (fxlogand hc (fx- (vector-length vec) 1)))])
                   (if (null? b)
-                      (begin
-                        (vector-set! vec idx (cons (cons x (p v)) bucket))
-                        (incr-size! h vec))
+                      (do-set! h x (p v))
                       (let ([a (car b)])
                         (if (eq? (car a) x)
-                            (set-cdr! a (p (cdr a)))
-                            (loop (cdr b))))))))
-            (let ([idx (fxlogand (symbol-hash x) (fx- (vector-length vec) 1))])
-              (vector-set! vec idx (cons (cons x (p v)) (vector-ref vec idx)))
-              (incr-size! h vec)))))
+                            (do-set! h x (p (cdr a)))
+                            (loop (cdr b)))))))
+              (do-set! h x (p v))))))
 
     (define-library-entry (symbol-hashtable-delete! h x)
       (let ([hc ($symbol-hash x)])

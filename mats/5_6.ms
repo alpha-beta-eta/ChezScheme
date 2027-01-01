@@ -2233,6 +2233,20 @@
   (error? (stencil-vector-ref (stencil-vector 3 'apple 'banana) (expt 2 100)))
   (error? (stencil-vector-ref (stencil-vector 3 'apple 'banana) 1.0))
 
+  ; equal? must distinguish system stencil vectors no matter how deeply nested
+  (let ([nest (lambda (x) (do ([i 0 (+ i 1)] [x x (cons i x)]) ((= i 1000) x)))])
+    (let ([o (nest (stencil-vector 3 'a 'b))]
+          [o2 (nest (stencil-vector 3 'a 'b))]
+          [s (nest (#%$system-stencil-vector 3 'a 'b))]
+          [s2 (nest (#%$system-stencil-vector 3 'a 'b))])
+      (let loop ([i 0])
+        (or (= i 50)
+            (and (equal? o o2)
+                 (equal? s s2)
+                 (not (equal? o s))
+                 (not (equal? s o))
+                 (loop (+ i 1)))))))
+
   (eq? 'a (stencil-vector-ref alphabet-sv 0))
   (eq? 'f (stencil-vector-ref alphabet-sv 5))
   (eq? 'j (stencil-vector-ref alphabet-sv 9))
