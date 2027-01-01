@@ -342,8 +342,9 @@
                         (unless (pred v) (value-err v ty))
                         (let ([bv (make-bytevector 8)])
                           (bytevector-ieee-double-native-set! bv 0 v)
-                          (foreign-set! 'unsigned-32 addr offset (bytevector-u32-native-ref bv 0))
-                          (foreign-set! 'unsigned-32 addr (fx+ offset 4) (bytevector-u32-native-ref bv 4))))]
+                         ; foreign-set! swaps the bytes of each half; we swap the halves
+                          (foreign-set! 'unsigned-32 addr offset (bytevector-u32-native-ref bv 4))
+                          (foreign-set! 'unsigned-32 addr (fx+ offset 4) (bytevector-u32-native-ref bv 0))))]
                      [(_ single-float bytes pred)
                       swap?
                       (begin
@@ -442,13 +443,13 @@
            (build-multi-int (#3%$swap-object-ref r offset) integer 32 8 #t)]
           [(_ unsigned-40 bytes pred)
            (eq? 'unknown (constant native-endianness))
-           (build-multi-int (#3%$swap-object-ref r offset) unsigned 16 8 #t)]
+           (build-multi-int (#3%$swap-object-ref r offset) unsigned 32 8 #t)]
           [(_ integer-48 bytes pred)
            (eq? 'unknown (constant native-endianness))
            (build-multi-int (#3%$swap-object-ref r offset) integer 32 16 #t)]
           [(_ unsigned-48 bytes pred)
            (eq? 'unknown (constant native-endianness))
-           (build-multi-int (#3%$swap-object-ref r offset) unsigned 16 16 #t)]
+           (build-multi-int (#3%$swap-object-ref r offset) unsigned 32 16 #t)]
           [(_ integer-56 bytes pred)
            (eq? 'unknown (constant native-endianness))
            (build-multi-int (#3%$swap-object-ref r offset) integer 32 16 8 #t)]

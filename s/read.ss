@@ -390,7 +390,7 @@
 (define-state (rd-token-dot-dot)
   (with-read-char c
     (state-case c
-      [eof (nonstandard ".. symbol") (state-return atomic '..)]
+      [eof (nonstandard ".. symbol") (with-unread-char c (state-return atomic '..))]
       [(#\.) (*state rd-token-dot-dot-dot)]
       [else (with-stretch-buffer 0 #\.
               (with-stretch-buffer 1 #\.
@@ -774,7 +774,7 @@
           (state-case c
             [eof
              (with-unread-char c
-               (if (valid-prefix? s '("fx" "u8"))
+               (if (valid-prefix? s '("fx" "fl" "u8" "s"))
                    (xcall rd-eof-error "#v prefix")
                    (xcall rd-error #f #t "invalid syntax #~v,'0dv~a" (- preflen 1) nelts s)))]
             [#\( ;)
@@ -785,7 +785,7 @@
                [(string=? s "s") (nonstandard "#<n>vs(...) stencil vector") (state-return vsnparen nelts)]
                [else (xcall rd-error #f #t "invalid syntax #~v,'0dv~a(" (- preflen 1) nelts s)])] ;)
             [else
-             (if (valid-prefix? s '("fx" "u8"))
+             (if (valid-prefix? s '("fx" "fl" "u8" "s"))
                  (xcall rd-error #f #t "expected left paren after #~v,'0dv~a prefix" (- preflen 1) nelts s)
                  (xcall rd-error #f #t "invalid syntax #~v,'0dv~a~a" (- preflen 1) nelts s c))]))))))
 
@@ -1085,6 +1085,7 @@
   (define rd-set-car! (lambda (obj idx val) (set-car! obj val)))
   (define rd-set-cdr! (lambda (obj idx val) (set-cdr! obj val)))
   (define rd-set-box! (lambda (obj idx val) (set-box! obj val)))
+  (define rd-stencil-vector-set! (lambda (obj idx val) (stencil-vector-set! obj idx val)))
   (define rd-field-set!
     (lambda (obj i val)
       (let ((d ($record-type-descriptor obj)))
@@ -1156,7 +1157,13 @@
              (rd-fix-graph ((csv7:record-field-accessor d i) x)
                rd-field-set! x i))))]
       [(box? x)
-       (rd-fix-graph (unbox x) rd-set-box! x #f)]))
+       (rd-fix-graph (unbox x) rd-set-box! x #f)]
+      [(stencil-vector? x)
+       (let ([n (stencil-vector-length x)])
+         (let loop ([i 0])
+           (unless (fx= i n)
+             (rd-fix-graph (stencil-vector-ref x i) rd-stencil-vector-set! x i)
+             (loop (fx+ i 1)))))]))
   (let ((p (cons x #f)))
     (rd-fix-graph x rd-set-car! p #f)
     (let loop ((wl work-list) (rwl '()) (progress? #f))
@@ -1593,6 +1600,19 @@
          (xmvlet ((x stripped-x) (xcall rd type value))
            (xvalues (box x) (and (rcb-a? rcb) (box stripped-x))))]))))
 
+;;; if the object to be recorded for ins is itself an insert, follow the chain
+;;; of inserts to its end, so that chains stay short.  if the chain ends at ins,
+;;; e.g., #0=#0# or #0=#1=#0#, the marks refer only to each other, so use a
+;;; black hole to avoid creating a cycle of inserts.
+(define resolve-insert
+  (lambda (obj ins)
+    (let loop ([x obj])
+      (cond
+        [(not (insert? x)) obj]
+        [(eq? x ins) '#1=#1#]
+        [(insert? (insert-obj x)) (loop (insert-obj x))]
+        [else x]))))
+
 (xdefine (rd-mark n)
   (let ([a (eq-hashtable-cell it n #f)])
    ; set up insert(s) if not already present
@@ -1610,17 +1630,12 @@
            (xmvlet ((obj stripped-obj) (xcall rd type value))
              (if (rcb-a? rcb)
                  (let ([ins (cadr a)] [stripped-ins (cddr a)])
-                   (if (eq? stripped-obj stripped-ins)
-                       (begin
-                         (insert-obj-set! ins '#1=#1#)
-                         (insert-obj-set! stripped-ins '#2=#2#))
-                       (begin
-                        ; remove annotation below mark to avoid redundant annotation
-                         (insert-obj-set! ins (annotation-expression obj))
-                         (insert-obj-set! stripped-ins stripped-obj)))
+                  ; remove annotation below mark to avoid redundant annotation
+                   (insert-obj-set! ins (resolve-insert (annotation-expression obj) ins))
+                   (insert-obj-set! stripped-ins (resolve-insert stripped-obj stripped-ins))
                    (xvalues ins stripped-ins))
                  (let ([ins (cadr a)])
-                   (insert-obj-set! ins (if (eq? obj ins) '#3=#3# obj))
+                   (insert-obj-set! ins (resolve-insert obj ins))
                    (xvalues ins #f))))])))))
 
 (xdefine (rd-insert n)
@@ -1887,6 +1902,8 @@
          ($oops 'char-name
                 "~s is not a valid character name"
                 x))
+       (unless (or (not c) (char? c))
+         ($oops 'char-name "~s is not a character" c))
        (with-tc-mutex
          (let ((oldc ($sgetprop x '*char-name* #f)))
            (when oldc
@@ -1896,14 +1913,13 @@
                '())))
          (cond
            ((eq? c #f) ($sremprop x '*char-name*))
-           ((char? c)
+           (else
             ; add x to char-name-table entry for c
             (hashtable-update! char-name-table c
               (lambda (ls) (cons x ls))
               '())
             ; make c entry for x
-            ($sputprop x '*char-name* c))
-           (else ($oops 'char-name "~s is not a character" c))))])))
+            ($sputprop x '*char-name* c))))])))
 ) ;let
 
 (define source-directories
@@ -1914,6 +1930,12 @@
       x)))
 
 (define record-reader
+  (let ()
+  ; stop printing instances of rtd using name, if that's what we're doing
+  (define remove-name!
+    (lambda (rtd name)
+      (when (eq? ($sgetprop (record-type-uid rtd) 'reader-record #f) name)
+        ($sremprop (record-type-uid rtd) 'reader-record))))
   (case-lambda
     [(name/rtd)
      (cond
@@ -1942,7 +1964,7 @@
                (cond
                  [($sgetprop name 'record-reader #f) =>
                   (lambda (rtd)
-                    ($sremprop (record-type-uid rtd) 'reader-record)
+                    (remove-name! rtd name)
                     ($sremprop name 'record-reader))])))]
           [else ($oops 'record-reader "invalid first argument ~s" name/rtd)])]
        [(record-type-descriptor? rtd/false)
@@ -1951,12 +1973,14 @@
             [(if (symbol? name/rtd) name/rtd (and (string? name/rtd) (string->symbol name/rtd))) =>
              (lambda (name)
                (with-tc-mutex
+                 (let ([old-rtd ($sgetprop name 'record-reader #f)])
+                   (when old-rtd (remove-name! old-rtd name)))
                  ($sputprop name 'record-reader rtd)
                  ($sputprop (record-type-uid rtd) 'reader-record name)))]
             [(record-type-descriptor? name/rtd)
              ($oops 'record-reader "~s valid as first argument only when second is #f" name/rtd)]
             [else ($oops 'record-reader "invalid first argument ~s" name/rtd)]))]
-       [else ($oops 'record-reader "invalid second argument ~s" rtd/false)])]))
+       [else ($oops 'record-reader "invalid second argument ~s" rtd/false)])])))
 
 (begin
   (char-name 'space #\space)

@@ -3136,6 +3136,39 @@ in fasl files does not generally make sense.
 %-----------------------------------------------------------------------------
 \section{Bug Fixes}\label{section:bugfixes}
 
+\subsection{Repairs for \scheme{read} and identifier printing (10.5.0)}
+
+Graph marks that refer only to each other, as in \scheme{#0=#1=#0#}, no
+longer cause \scheme{read} to loop indefinitely, and graph references
+within stencil vectors are now resolved. When
+\scheme{print-extended-identifiers} is true, symbols such as
+\scheme{a#b} and \scheme{+inf.0}, and symbols that contain Unicode
+whitespace, are now printed with escapes, because they could not be read
+back otherwise. Associating a name with a new record type via
+\scheme{record-reader} now removes the association of the old record type
+with the name.
+
+\subsection{Repairs for \scheme{format} (10.5.0)}
+
+The directive \scheme{~^} with parameters now terminates an enclosing
+\scheme{~\{} iteration instead of only the current step. The directive
+\scheme{~g} no longer runs out of memory or reports an internal error when
+the scale factor is out of range for the number of digits, and
+\scheme{~<} now rejects a column increment of zero. The current column is
+now known within a control string supplied as an argument for
+\scheme{~?} or \scheme{~\{~\}}.
+
+\subsection{Repairs for inexact division and \scheme{random} (10.5.0)}
+
+The flonum operations \scheme{flmod}, \scheme{flmod0}, \scheme{fldiv},
+\scheme{fldiv0}, and variants, as well as the corresponding generic
+operations on flonums, no longer lose precision when the quotient is
+large; the result of \scheme{flmod} could even be negative. The
+\scheme{quotient} of flonums is no longer rounded up. The results of
+\scheme{random} for a bignum argument are now uniformly distributed.
+Complex \scheme{sinh} and \scheme{cosh} no longer overflow
+prematurely when the real part is a large negative number.
+
 \subsection{Repair lists left behind by lowering \scheme{collect-maximum-generation} (10.5.0)}
 
 When \scheme{collect-maximum-generation} is lowered, a collection moves

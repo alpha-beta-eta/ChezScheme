@@ -1549,8 +1549,8 @@ primvars.mo:Expected error in mat trace-output-port: "trace-output-port: #<input
 5_3.mo:Expected error in mat atanh: "incorrect argument count in call (atanh)".
 5_3.mo:Expected error in mat atanh: "incorrect argument count in call (atanh 3 4)".
 5_3.mo:Expected error in mat atanh: "atanh: a is not a number".
-5_3.mo:Expected error in mat atanh: "atan: undefined for -1".
-5_3.mo:Expected error in mat atanh: "atan: undefined for 1".
+5_3.mo:Expected error in mat atanh: "atanh: undefined for -1".
+5_3.mo:Expected error in mat atanh: "atanh: undefined for 1".
 5_3.mo:Expected error in mat ash: "incorrect argument count in call (ash)".
 5_3.mo:Expected error in mat ash: "incorrect argument count in call (ash 1)".
 5_3.mo:Expected error in mat ash: "incorrect argument count in call (ash 1 1 1)".
@@ -4816,9 +4816,9 @@ cp0.mo:Expected error in mat expand/optimize-output: "expand/optimize-output: #<
 6.mo:Expected error in mat read-test: "read: expected left paren after #vfx prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: expected left paren after #073vfx prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: expected left paren after #vfl prefix at line 3, char 7 of testfile.ss".
-6.mo:Expected error in mat read-test: "read: invalid syntax #073vfl[ at line 3, char 7 of testfile.ss".
+6.mo:Expected error in mat read-test: "read: expected left paren after #073vfl prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: expected left paren after #vs prefix at line 3, char 7 of testfile.ss".
-6.mo:Expected error in mat read-test: "read: invalid syntax #073vs[ at line 3, char 7 of testfile.ss".
+6.mo:Expected error in mat read-test: "read: expected left paren after #073vs prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: invalid vector length 999999999999999999999999999999 at line 3, char 17 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: invalid fxvector length 999999999999999999999999999999 at line 3, char 19 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: invalid flvector length 999999999999999999999999999999 at line 3, char 19 of testfile.ss".
@@ -4907,9 +4907,9 @@ cp0.mo:Expected error in mat expand/optimize-output: "expand/optimize-output: #<
 6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
-6.mo:Expected error in mat read-test: "read: invalid syntax #01vfl at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
-6.mo:Expected error in mat read-test: "read: invalid syntax #01vs at line 2, char 23 of testfile.ss".
+6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
+6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading list at line 3, char 3 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading list at line 3, char 1 of testfile.ss".
 6.mo:Expected error in mat read-test: "read: unexpected end-of-file reading list at line 3, char 7 of testfile.ss".
@@ -5645,9 +5645,9 @@ cp0.mo:Expected error in mat expand/optimize-output: "expand/optimize-output: #<
 6.mo:Expected error in mat load-test: "read: expected left paren after #vfx prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: expected left paren after #073vfx prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: expected left paren after #vfl prefix at line 3, char 7 of testfile.ss".
-6.mo:Expected error in mat load-test: "read: invalid syntax #073vfl[ at line 3, char 7 of testfile.ss".
+6.mo:Expected error in mat load-test: "read: expected left paren after #073vfl prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: expected left paren after #vs prefix at line 3, char 7 of testfile.ss".
-6.mo:Expected error in mat load-test: "read: invalid syntax #073vs[ at line 3, char 7 of testfile.ss".
+6.mo:Expected error in mat load-test: "read: expected left paren after #073vs prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: invalid vector length 999999999999999999999999999999 at line 3, char 17 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: invalid fxvector length 999999999999999999999999999999 at line 3, char 19 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: invalid flvector length 999999999999999999999999999999 at line 3, char 19 of testfile.ss".
@@ -5736,9 +5736,9 @@ cp0.mo:Expected error in mat expand/optimize-output: "expand/optimize-output: #<
 6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
-6.mo:Expected error in mat load-test: "read: invalid syntax #01vfl at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
-6.mo:Expected error in mat load-test: "read: invalid syntax #01vs at line 2, char 23 of testfile.ss".
+6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
+6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading list at line 3, char 3 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading list at line 3, char 1 of testfile.ss".
 6.mo:Expected error in mat load-test: "read: unexpected end-of-file reading list at line 3, char 7 of testfile.ss".
@@ -6474,9 +6474,9 @@ cp0.mo:Expected error in mat expand/optimize-output: "expand/optimize-output: #<
 6.mo:Expected error in mat compile-test: "read: expected left paren after #vfx prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: expected left paren after #073vfx prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: expected left paren after #vfl prefix at line 3, char 7 of testfile.ss".
-6.mo:Expected error in mat compile-test: "read: invalid syntax #073vfl[ at line 3, char 7 of testfile.ss".
+6.mo:Expected error in mat compile-test: "read: expected left paren after #073vfl prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: expected left paren after #vs prefix at line 3, char 7 of testfile.ss".
-6.mo:Expected error in mat compile-test: "read: invalid syntax #073vs[ at line 3, char 7 of testfile.ss".
+6.mo:Expected error in mat compile-test: "read: expected left paren after #073vs prefix at line 3, char 7 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: invalid vector length 999999999999999999999999999999 at line 3, char 17 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: invalid fxvector length 999999999999999999999999999999 at line 3, char 19 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: invalid flvector length 999999999999999999999999999999 at line 3, char 19 of testfile.ss".
@@ -6565,9 +6565,9 @@ cp0.mo:Expected error in mat expand/optimize-output: "expand/optimize-output: #<
 6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
-6.mo:Expected error in mat compile-test: "read: invalid syntax #01vfl at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
-6.mo:Expected error in mat compile-test: "read: invalid syntax #01vs at line 2, char 23 of testfile.ss".
+6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
+6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading #v prefix at line 2, char 23 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading list at line 3, char 3 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading list at line 3, char 1 of testfile.ss".
 6.mo:Expected error in mat compile-test: "read: unexpected end-of-file reading list at line 3, char 7 of testfile.ss".

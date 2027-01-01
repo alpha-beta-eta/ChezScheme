@@ -669,7 +669,7 @@
    ; sinh(a+bi) = sinh(a)cos(b)+cosh(a)sin(b)i
    (lambda (z)
       (let ([a (cfl-real-part z)] [b (cfl-imag-part z)])
-         (if (fl<= a acosh-omega)
+         (if (fl<= (flabs a) acosh-omega)
              (fl-make-rectangular (fl* ($flsinh a) ($flcos b))
                                   (fl* ($flcosh a) ($flsin b)))
              (cflslowsinh z)))))
@@ -678,7 +678,7 @@
    ; cosh(a+bi) = cosh(a)cos(b)+sinh(a)sin(b)i
    (lambda (z)
       (let ([a (cfl-real-part z)] [b (cfl-imag-part z)])
-         (if (fl<= a acosh-omega)
+         (if (fl<= (flabs a) acosh-omega)
              (fl-make-rectangular (fl* ($flcosh a) ($flcos b))
                                   (fl* ($flsinh a) ($flsin b)))
              (cflslowcosh z)))))
@@ -897,45 +897,92 @@
              num
              (make-ratnum num den)))])))
 
+;;; The flonum division operators are based on fmod, which is exact, because
+;;; x - y*floor(x/y) can be far off, even negative or larger than y, when x/y
+;;; is large.
+
+(define $flfmod (cflop2 "(cs)mod"))
+
+;;; true if x is a flonum or can be converted to one without loss of precision
+(define (flonum-convertible? x)
+  (or (flonum? x)
+      (and (fixnum? x)
+           (constant-case ptr-bits
+             [(64) (fx<= (- (expt 2 53)) x (expt 2 53))]
+             [(32) #t]))))
+
+;;; In the helpers below, y is positive and r is fmod(x,y), which has the sign
+;;; of x.
+
+;;; floor(x/y), where q is x/y as a flonum and n is floor(q).  x/y might have
+;;; been rounded up to an integer, in which case the fractional part of the
+;;; actual quotient is more than 1/2.  This can happen only if the magnitude of
+;;; the quotient is no more than 2^53.
+(define-syntax $flfix-floor
+  (syntax-rules ()
+    [(_ q n y r-expr)
+     (if (and (fl= q n)
+              (fl<= (flabs n) 9007199254740992.0)
+              (let ([r r-expr])
+                (if (fl< r 0.0) (fl< (fl* r -2.0) y) (fl> (fl* r 2.0) y))))
+         (fl- n 1.0)
+         n)]))
+
+(define ($flfloor-quotient x y)
+  (let* ([q (fl/ x y)] [n ($flfloor q)])
+    ($flfix-floor q n y ($flfmod x y))))
+
+(define ($flfloor-quotient/r x y r)
+  (let* ([q (fl/ x y)] [n ($flfloor q)])
+    ($flfix-floor q n y r)))
+
+(define ($fladjust-mod y r)
+  (cond
+    [(fl= r 0.0) 0.0] ; never -0.0
+    [(fl< r 0.0) (fl+ r y)]
+    [else r]))
+
+(define ($fladjust-div0 neg? y r n)
+  (if (if (fl< r 0.0) (fl<= (fl* r -2.0) y) (fl>= (fl* r 2.0) y))
+      (if neg? (fl- (fl- n) 1.0) (fl+ n 1.0)) ; 0.0 rather than -0.0 if n is -1.0
+      (if neg? (fl- n) n)))
+
+(define ($fladjust-mod0 y r)
+  (cond
+    [(fl= r 0.0) 0.0] ; never -0.0
+    [(fl>= (fl* r 2.0) y) (fl- r y)]
+    [(fl> (fl* r -2.0) y) (fl+ r y)]
+    [else r]))
+
 (define ($fldiv-and-mod x y)
-  (if (negated-flonum? y)
-      (let ([q ($flfloor (fl/ x (fl- y)))])
-        (values (fl- q) (fl+ x (fl* y q))))
-      (let ([q ($flfloor (fl/ x y))])
-        (values q (fl- x (fl* y q))))))
+  (let* ([abs-y (flabs y)]
+         [r ($flfmod x abs-y)]
+         [q ($flfloor-quotient/r x abs-y r)])
+    (values (if (negated-flonum? y) (fl- q) q) ($fladjust-mod abs-y r))))
 
 (define ($fldiv x y)
-  (if (negated-flonum? y)
-      (fl- ($flfloor (fl/ x (fl- y))))
-      ($flfloor (fl/ x y))))
+  (let* ([abs-y (flabs y)]
+         [q ($flfloor-quotient x abs-y)])
+    (if (negated-flonum? y) (fl- q) q)))
 
 (define ($flmod x y)
-  (if (negated-flonum? y)
-      (fl+ x (fl* y ($flfloor (fl/ x (fl- y)))))
-      (fl- x (fl* y ($flfloor (fl/ x y))))))
+  (let ([abs-y (flabs y)])
+    ($fladjust-mod abs-y ($flfmod x abs-y))))
 
 (define ($fldiv0-and-mod0 x y)
- ; there doesn't seem to be an easy way to do this...
-  (let-values ([(d m) ($fldiv-and-mod x y)])
-    (if (fl> y 0.0)
-        (if (fl< m (fl/ y 2.0))
-            (values d m)
-            (values (fl+ d 1.0) (fl- m y)))
-        (if (fl< m (fl/ y -2.0))
-            (values d m)
-            (values (fl- d 1.0) (fl+ m y))))))
+  (let* ([abs-y (flabs y)]
+         [r ($flfmod x abs-y)])
+    (values ($fladjust-div0 (negated-flonum? y) abs-y r ($flfloor-quotient/r x abs-y r))
+            ($fladjust-mod0 abs-y r))))
 
 (define ($fldiv0 x y)
-  (let-values ([(d m) ($fldiv-and-mod x y)])
-    (if (fl> y 0.0)
-        (if (fl< m (fl/ y 2.0)) d (fl+ d 1.0))
-        (if (fl< m (fl/ y -2.0)) d (fl- d 1.0)))))
+  (let* ([abs-y (flabs y)]
+         [r ($flfmod x abs-y)])
+    ($fladjust-div0 (negated-flonum? y) abs-y r ($flfloor-quotient/r x abs-y r))))
 
 (define ($flmod0 x y)
-  (let ([m ($flmod x y)])
-    (if (fl> y 0.0)
-        (if (fl< m (fl/ y 2.0)) m (fl- m y))
-        (if (fl< m (fl/ y -2.0)) m (fl+ m y)))))
+  (let ([abs-y (flabs y)])
+    ($fladjust-mod0 abs-y ($flfmod x abs-y))))
 
 (define ($fxdiv-and-mod x y who) ; signal error on overflow if who != #f, otherwise return bignum
   (if (fx< x 0)
@@ -1664,7 +1711,7 @@
           (cond
              [(or (fx> x 1) (fx< x -1)) (atanh (fixnum->flonum x))]
              [(fx= x 0) 0]
-             [else (domain-error 'atan x)])]
+             [else (domain-error 'atanh x)])]
          [(bignum? ratnum? $exactnum?) (atanh (inexact x))]
          [else (nonnumber-error 'atanh x)])))
 
@@ -1886,7 +1933,16 @@
        [else (nonreal-error who x)])))
 
 (set-who! quotient
-  (let ([f (lambda (x y) (truncate (/ x y)))])
+  (let ([f ; at least one of x and y is a flonum
+         (lambda (x y)
+           (cond
+             [(eqv? x 0) 0]
+             [(and (flonum-convertible? x) (flonum-convertible? y))
+              (let* ([x (real->flonum x)]
+                     [y (real->flonum y)]
+                     [n ($flfloor-quotient (flabs x) (flabs y))])
+                (if (eq? (negated-flonum? x) (negated-flonum? y)) n (fl- n)))]
+             [else (inexact (quotient (exact x) (exact y)))]))])
     (lambda (x y)
       (type-case y
         [(fixnum?)
@@ -2208,17 +2264,18 @@
       [else (domain-error who y)])))
 
 (set-who! remainder
-  (let* ([fmod (cflop2 "(cs)mod")]
-         [f (lambda (x y)
-              (cond
-                [(eqv? x 0) 0]
-                [else
-                 (let ([r (fmod (real->flonum x) (real->flonum y))])
-                   (if (fl= r 0.0)
-                       ;; Always return positive 0.0 --- not sure why,
-                       ;; but Racket and other Schemes seem to agree
-                       0.0
-                       r))]))])
+  (let ([f ; at least one of x and y is a flonum
+         (lambda (x y)
+           (cond
+             [(eqv? x 0) 0]
+             [(and (flonum-convertible? x) (flonum-convertible? y))
+              (let ([r ($flfmod (real->flonum x) (real->flonum y))])
+                (if (fl= r 0.0)
+                    ;; Always return positive 0.0 --- not sure why,
+                    ;; but Racket and other Schemes seem to agree
+                    0.0
+                    r))]
+             [else (inexact (remainder (exact x) (exact y)))]))])
     (lambda (x y)
       (type-case y
         [(fixnum?)
@@ -2244,13 +2301,7 @@
           (unless (integer? y) (noninteger-error who y))
           (unless (integer? x) (noninteger-error who x))
           (when (= y 0) (domain-error who y))
-          (cond
-            [(and (flonum? y) (not (flonum? x)))
-             (if (eqv? x 0)
-                 0
-                 (inexact (remainder x (exact y))))]
-            [else
-             (f x y)])]))))
+          (f x y)]))))
 
 (set-who! even?
    (lambda (x)
@@ -3318,10 +3369,18 @@
             [(and (fixnum? x) (fx> x 0)) (fxrandom x)]
             [(and (flonum? x) (fl> x 0.0)) (flrandom x)]
             [(and (bignum? x) (> x 0))
+            ; generate a uniformly distributed integer a less than a power n of
+            ; radix, where n >= x.  to avoid favoring smaller results, try again
+            ; if a is in the incomplete block of x integers at the end.
              (let ([radix (most-positive-fixnum)])
-                (do ([i x (quotient i radix)]
-                     [a (fxrandom radix) (+ (* a radix) (fxrandom radix))])
-                    ((<= i radix) (remainder a x))))]
+                (let retry ()
+                   (let loop ([n radix] [a (fxrandom radix)])
+                      (if (< n x)
+                          (loop (* n radix) (+ (* a radix) (fxrandom radix)))
+                          (let ([r (remainder a x)])
+                             (if (> (+ (- a r) x) n)
+                                 (retry)
+                                 r))))))]
             [else ($oops 'random "invalid argument ~s" x)]))))
 
 (set! random-seed ; must follow \#-

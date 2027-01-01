@@ -575,7 +575,6 @@
                        (abort [true? n #f] [true? m #f] [implicit colon?])
                        #f))]
                 [(#\{ #|}|#)
-                 (when (null? cmd*) (set! column? #t))
                  (parameters ([n (nnfixnum? n #f)])
                    (state s0
                      ([stack (cons (make-iteration-frame (substring cntl b (fx+ i 1)) cmd* n colon? at?) stack)]
@@ -585,6 +584,8 @@
                  (no-at)
                  (let ([x (and (not (null? stack)) (car stack))])
                    (unless (iteration-frame? x) (misplaced-directive))
+                  ; control string will come from an argument and might need the column
+                   (when (null? cmd*) (set! column? #t))
                    (let ([nested-cmd* (reverse cmd*)])
                      (let ([stack (cdr stack)] [cmd* (frame-cmd* x)])
                        (directive
@@ -651,7 +652,7 @@
                        [else (misplaced-directive)])))]
                 [(#\<)
                  (parameters ([mincol (nnfixnum? mincol 0)]
-                              [colinc (nnfixnum? colinc 1)]
+                              [colinc (pfixnum? colinc 1)]
                               [minpad (nnfixnum? minpad 0)]
                               [pc (char? pad-char #\space)])
                    (state s0
@@ -1091,6 +1092,14 @@
                                 ls
                                 (f (fx- e 1) (cdr ds))))))
                     d 1 sign?))]))
+      (define (do-ewrite/check-k op x w d ew k oc pc ec sign?)
+        (if (or (not d) (fx< (fx- d) k (fx+ d 2)))
+            (do-ewrite op x w d ew k oc pc ec sign?)
+           ; signaling an error might be kind, but cltl2 says otherwise
+            (if (and w oc)
+                (display (make-string w oc) op)
+                (let ([d (if (fx> k 0) (fx- k 1) (fx- 1 k))])
+                  (do-ewrite op x w d ew k oc pc ec sign?)))))
       (define (do-ewrite op x w d ew k oc pc ec sign?)
         (cond
           [(fl= x 0.0)
@@ -1294,13 +1303,7 @@
                           (let ([x (inexact x)])
                             (if (exceptional-flonum? x)
                                 (padnum w oc pc op (number->string x))
-                                (if (or (not d) (fx< (fx- d) k (fx+ d 2)))
-                                    (do-ewrite op x w d ew k oc pc ec sign?)
-                                   ; signaling an error might be kind, but cltl2 says otherwise
-                                    (if (and w oc)
-                                        (display (make-string w oc) op)
-                                        (let ([d (if (fx> k 0) (fx- k 1) (fx- 1 k))])
-                                          (do-ewrite op x w d ew k oc pc ec sign?)))))))
+                                (do-ewrite/check-k op x w d ew k oc pc ec sign?))))
                         (loop (cdr cmd*) (cdr arg*)))]
                      [gwrite (w d ew k oc pc ec sign?)
                       (vparams arg* ([w (nnfixnum? w)]
@@ -1330,7 +1333,7 @@
                                     (let f ([n (ilog x)])  ; can x be negative here?
                                       (let ([dd (fx- d n)])
                                         (if (not (fx<= 0 dd d))
-                                            (do-ewrite op x w d ew k oc pc ec sign?)
+                                            (do-ewrite/check-k op x w d ew k oc pc ec sign?)
                                             (let ([ls (flonum->digits x float-base 'absolute (fx- dd))])
                                               (let ([actual-n (fx+ (cadr ls) 1)])
                                                 (if (fx> actual-n n) ; e.g., .9999 came back as 1.000
@@ -1630,7 +1633,7 @@
                                         (loop (cdr cmd*) arg*)
                                         (outer-loop body arg* op body-cntl all-arg* #f ct?
                                           (lambda (arg*) (f (and n (fx- n 1)) arg* #f))
-                                          (lambda (arg* super?) (f (and n (fx- n 1)) arg* #f))))))
+                                          (lambda (arg* super?) (loop (cdr cmd*) arg*))))))
                               (let ([all-larg* (next arg*)])
                                 (unless (list? all-larg*)
                                   ($oops who "~s is not a proper list" all-larg*))
@@ -1656,7 +1659,7 @@
                                           (loop (cdr cmd*) (cdr arg*))
                                           (outer-loop body larg* op body-cntl all-larg* #f ct?
                                             (lambda (larg*) (f (and n (fx- n 1)) larg* #f))
-                                            (lambda (larg* super?) (f (and n (fx- n 1)) larg* #f))))))))))]
+                                            (lambda (larg* super?) (loop (cdr cmd*) (cdr arg*)))))))))))]
                      [abort (n m super?)
                       (vparams arg* ([n (true? n)] [m (true? m)])
                         (if (if n
@@ -1677,13 +1680,15 @@
                             (fail arg* super?)
                             (loop (cdr cmd*) arg*)))]
                      [columntrack (body)
-                      (let ([xop (make-format-port op)])
+                     ; if op is already a format port, use it so that the column
+                     ; isn't reset to zero for a nested control string
+                      (let* ([nested? (format-port? op)] [xop (if nested? op (make-format-port op))])
                         (outer-loop body arg* xop cntl arg* super-arg* #t
                           (lambda (arg*)
-                            (close-output-port xop)
+                            (unless nested? (close-output-port xop))
                             (outer-loop (cdr cmd*) arg* op cntl arg* super-arg* ct? succ fail))
                           (lambda (arg* super?)
-                            (close-output-port xop)
+                            (unless nested? (close-output-port xop))
                             (fail arg* super?))))]
                      [else ($oops who "internal error: ~s" cmd)])]
                   [else ($oops who "internal error: ~s" cmd)])))))
@@ -1705,8 +1710,11 @@
               ($oops who "too many arguments for control string ~s" cntl))))))
 
   (define format-port-name "format port")
+  (define (format-port? p)
+    (eq? (port-name p) format-port-name))
+
   (define (output-column p)
-    (unless (eq? (port-name p) format-port-name)
+    (unless (format-port? p)
       ($oops 'format "internal error: port is not a format port"))
     ((port-handler p) 'column p))
  
