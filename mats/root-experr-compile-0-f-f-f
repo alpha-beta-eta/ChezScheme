@@ -7723,6 +7723,10 @@ io.mo:Expected error in mat utf-16-codec: "incorrect argument count in call (utf
 io.mo:Expected error in mat utf-16-codec: "utf-16-codec: invalid endianness #f".
 io.mo:Expected error in mat utf-16-codec: "incorrect argument count in call (utf-16-codec #f)".
 io.mo:Expected error in mat utf-16-codec: "utf-16-codec: invalid endianness #f".
+io.mo:Expected error in mat output-port-length: "set-port-length!: cannot extend buffer of #<binary output port bytevector> to length <int>".
+io.mo:Expected error in mat output-port-length: "put-u8: cannot extend buffer of #<binary output port bytevector> to length <int>".
+io.mo:Expected error in mat output-port-length: "set-port-length!: cannot extend buffer of #<output port string> to length <int>".
+io.mo:Expected error in mat output-port-length: "put-char: cannot extend buffer of #<output port string> to length <int>".
 io.mo:Expected error in mat to-fold-or-not-to-fold: "get-datum: invalid character name #\newLine at char 0 of #<input port string>".
 io.mo:Expected error in mat to-fold-or-not-to-fold: "get-datum: invalid character name #\newLine at char 15 of #<input port string>".
 io.mo:Expected error in mat to-fold-or-not-to-fold: "get-datum: invalid character name #\newLine at char 15 of #<input port string>".

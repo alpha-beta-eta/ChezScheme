@@ -3244,6 +3244,42 @@ large; the result of \scheme{flmod} could even be negative. The
 Complex \scheme{sinh} and \scheme{cosh} no longer overflow
 prematurely when the real part is a large negative number.
 
+\subsection{Repair port lengths, transcoding errors, and custom-port peeks (10.5.0)}
+
+Setting the length of a bytevector or string output port whose buffer
+was still empty, via \scheme{set-port-length!} or
+\scheme{truncate-port}, did not allocate a buffer. Extracting the
+contents could then change the length of the shared empty bytevector or
+string and expose or overwrite unrelated memory. The buffer is now
+allocated, and a length or position that is too large for a buffer is
+reported as an error.
+
+Several problems with transcoded ports have been repaired:
+
+\begin{itemize}
+\item When input ended with an incomplete UTF-8 or UTF-16 sequence and
+  the error-handling mode was \scheme{ignore}, characters decoded
+  before the sequence were lost.
+\item When the error-handling mode was \scheme{raise}, characters
+  decoded before an invalid sequence were lost. They are now delivered
+  first, and the exception is raised when the invalid sequence is
+  reached. An \scheme{iconv} port also no longer reports the same
+  invalid byte forever.
+\item When the error-handling mode was \scheme{raise}, a character that
+  could not be encoded stayed in the port's buffer, so that every later
+  flush or close failed. The character is now discarded when the
+  exception is raised, and the characters around it that were already
+  in the buffer are kept.
+\item \scheme{char-ready?} on an \scheme{iconv} input port could lose
+  characters when only part of the next character was available.
+\item The UTF-16 codec could treat a U+FEFF or U+FFFE in the middle of
+  the input as a byte-order mark.
+\end{itemize}
+
+Also, \scheme{peek-char} on a port created by
+\scheme{make-custom-textual-input/output-port} called the port's
+\var{write!} procedure instead of its \var{read!} procedure.
+
 \subsection{Repair lists left behind by lowering \scheme{collect-maximum-generation} (10.5.0)}
 
 When \scheme{collect-maximum-generation} is lowered, a collection moves
