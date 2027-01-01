@@ -460,3 +460,35 @@ static double intfloat_sum(intfloat n) {
 EXPORT double intfloat_sum_built(intfloat_build_t proc) {
   return intfloat_sum(proc(10, 100.0));
 }
+
+/* Packed structures with misaligned bit fields */
+#pragma pack(push, 1)
+typedef struct {
+  unsigned char c;
+  struct { short x : 14; short y : 2; } b;
+} packed_bits_small;
+typedef struct {
+  int i;
+  signed char c;
+  struct { int x : 20; int y : 12; } b; /* spans two eightbytes */
+} packed_bits_large;
+#pragma pack(pop)
+
+#define GEN_PACKED_BITS(T, f1)                                          \
+  EXPORT double T ## _sum(int pre, T v, int post) {                     \
+    return 1000000.0 * pre + 10000.0 * v.f1 + 100.0 * v.b.x + 10.0 * v.b.y + post; \
+  }                                                                     \
+  EXPORT T T ## _make(int a, int x, int y) {                            \
+    T v;                                                                \
+    v.f1 = a; v.b.x = x; v.b.y = y;                                     \
+    return v;                                                           \
+  }                                                                     \
+  EXPORT double T ## _callback(double (*proc)(int, T, int)) {           \
+    return proc(1, T ## _make(2, -3, 1), 4);                            \
+  }                                                                     \
+  EXPORT double T ## _callback_result(T (*proc)(int, int, int)) {       \
+    return T ## _sum(1, proc(2, -3, 1), 4);                             \
+  }
+
+GEN_PACKED_BITS(packed_bits_small, c)
+GEN_PACKED_BITS(packed_bits_large, i)

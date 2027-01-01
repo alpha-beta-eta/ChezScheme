@@ -3136,6 +3136,25 @@ in fasl files does not generally make sense.
 %-----------------------------------------------------------------------------
 \section{Bug Fixes}\label{section:bugfixes}
 
+\subsection{Failed compare-and-set on x86 and x86\_64 (10.5.0)}
+
+On x86 and x86\_64, when \scheme{box-cas!}, \scheme{vector-cas!}, or a
+similar compare-and-set operation fails, the variable that holds the
+expected old value is no longer changed to the value found in the box,
+vector, or other object.
+
+\subsection{Packed structures with bit fields on x86\_64 (10.5.0)}
+
+On x86\_64 platforms other than Windows, a packed structure that contains
+misaligned bit fields is now passed to and from foreign procedures in
+registers when the C ABI requires it.
+
+\subsection{Large constant displacements on x86\_64 (10.5.0)}
+
+On x86\_64, the compiler no longer fails with an invalid memory reference
+for some code that updates a vector element in place at a constant index so
+large that the displacement does not fit in 32 bits.
+
 \subsection{Continuation marks and multiple values (10.5.0)}
 
 When calls to \scheme{call-with-values} are nested in tail position and

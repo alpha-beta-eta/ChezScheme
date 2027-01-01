@@ -145,6 +145,19 @@
     (error? (let ([v (vector 'a 'b 'c)] [n -1] [x '(a b c)])
               (set! n (+ n 2))
               (vector-set-fixnum! v n x)))
+    ;; check compilation (only) with a displacement that doesn't fit in 32 bits
+    (procedure?
+      (parameterize ([optimize-level 3])
+        (compile
+          '(lambda (v w)
+             (vector-set-fixnum! v 300000000
+               (fx*/wraparound (vector-ref v 300000000) w))))))
+    (procedure?
+      (parameterize ([optimize-level 3])
+        (compile
+          '(lambda (v w)
+             (fxvector-set! v 300000000
+               (fx*/wraparound (fxvector-ref v 300000000) (car w)))))))
  )
 
 (mat vector-copy
@@ -2179,6 +2192,39 @@
   (retry-for-spurious (vector-cas! vec2 1 'banana 'fig))
   (not (vector-cas! vec2 1 'banana 'grape))
   (eq? 'fig (vector-ref vec2 1))
+
+  ;; the expected old value must survive a failed operation
+  (equal?
+    ((lambda (x o)
+       (let ([a (fx+ o 1)])
+         (let ([r (vector-cas! x 0 a 9)])
+           (fx+ a (if r 100 0)))))
+     (vector 1) 5)
+    6)
+  (equal?
+    ((lambda (x o)
+       (let ([a (fxlogand o 255)])
+         (if (vector-cas! x 0 a 9) 'ok (fx+/wraparound a 1))))
+     (vector 1) 5)
+    6)
+  (equal?
+    ((lambda (x s)
+       (let ([a (string-length s)])
+         (if (vector-cas! x 0 a 9) 'ok (fxlogor a 0))))
+     (vector "xyz") "abcde")
+    5)
+  (equal?
+    ((lambda (x ls)
+       (let ([a (car ls)])
+         (if (vector-cas! x 0 a (fx+ a 1)) 'ok (fx* a 2))))
+     (vector 1) '(21))
+    42)
+  (equal?
+    ((lambda (x s)
+       (let ([a (string-ref s 0)])
+         (if (vector-cas! x 0 a 9) 'ok (char->integer a))))
+     (vector "xyz") "a")
+    97)
 
   (error? (vector-cas! vec1)) ; arity
   (error? (vector-cas! vec1 1)) ; arity
