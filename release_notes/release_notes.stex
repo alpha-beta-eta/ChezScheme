@@ -3136,6 +3136,26 @@ in fasl files does not generally make sense.
 %-----------------------------------------------------------------------------
 \section{Bug Fixes}\label{section:bugfixes}
 
+\subsection{Continuation marks and multiple values (10.5.0)}
+
+When calls to \scheme{call-with-values} are nested in tail position and
+\scheme{with-continuation-mark} is used within one of the producers, the
+compiler no longer generates code that leaves extra marks in place, removes
+the wrong marks, or causes an invalid memory reference.
+
+\subsection{Adjacent \protect\scheme{fixnum?} checks (10.5.0)}
+
+A sequence of more than ten adjacent \scheme{fixnum?} checks on variables
+no longer causes compiled code to raise an exception when one of the values
+is not a fixnum.
+
+\subsection{\protect\scheme{call-with-values} producer arity (10.5.0)}
+
+Compiled code now raises an exception when the producer passed to
+\scheme{call-with-values} is a \scheme{lambda} or \scheme{case-lambda}
+expression that does not accept zero arguments. Previously, the procedure
+itself was passed to the consumer.
+
 \subsection{Dropped argument evaluation in inlined primitives (10.5.0)}
 
 When a flonum operation such as \scheme{fl+} or \scheme{fl=} is given an

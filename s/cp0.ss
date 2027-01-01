@@ -2636,7 +2636,8 @@
         [(def-val body)
          (nanopass-case (Lsrc Expr) (value-visit-operand! body)
            [(case-lambda ,preinfo (clause (,x) ,interface ,e))
-            (guard (not (prelex-was-referenced x)))
+            ; `e` must not be able to tell that the attachment was not consumed
+            (guard (not (prelex-was-referenced x)) (simple? e))
             (residualize-seq (list def-val) (list body) ctxt)
             (make-1seq (app-ctxt ctxt) (value-visit-operand! def-val) e)]
            [else #f])])

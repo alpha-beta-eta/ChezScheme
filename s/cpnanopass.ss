@@ -986,7 +986,8 @@
              (let ([tmp (make-tmp 'tp)])
                (uvar-info-lambda-set! tmp info)
                `(letrec ([,tmp ,(Expr ir)])
-                  ,(k tmp src sexpr)))))]
+                  ; no clause accepts zero arguments, so this call signals an arity error
+                  ,(k `(call ,(make-info-call src sexpr #f #f #f) #f ,tmp) src sexpr)))))]
         [(seq ,[Expr : e1] ,[Producer : e2]) `(seq ,e1 ,e2)]
         [(let ([,x* ,[Expr : e*]] ...) ,[Producer : e]) `(let ([,x* ,e*] ...) ,e)]
         [(letrec ([,x* ,[le*]] ...) ,[Producer : e]) `(letrec ([,x* ,le*] ...) ,e)]
@@ -2808,12 +2809,22 @@
           ; restricting fixnum? arguments to vars to avoid unnecessary computation
           (define process-fixnum?
             (lambda (info1 pr1 e x*)
+              ; nest the calls to fxlogor as necessary so that each is inlined: the library
+              ; version insists on fixnum arguments
+              (define build-fxlogor
+                (lambda (x*)
+                  (let ([n (length x*)] [limit (constant inline-args-limit)])
+                    (cond
+                      [(fx= n 1) (car x*)]
+                      [(fx<= n limit) (%primcall #f #f fxlogor ,x* ...)]
+                      [else
+                       (let ([m (fx- limit 1)])
+                         (%primcall #f #f fxlogor
+                           ,(build-fxlogor (list-tail x* m))
+                           ,(list-head x* m) ...))]))))
               (define build-fixnum?
                 (lambda (x*)
-                  `(call ,info1 #f ,pr1
-                     ,(if (fx= (length x*) 1)
-                          (car x*)
-                          (%primcall #f #f fxlogor ,x* ...)))))
+                  `(call ,info1 #f ,pr1 ,(build-fxlogor x*))))
               (let f ([e e] [x* x*])
                 (nanopass-case (L7 Expr) e
                   [(if (call ,info1 ,mdcl ,pr1 ,x1) ,e2 (quote ,d))
@@ -2980,8 +2991,8 @@
                          (fx+ e-size (apply fx+ body*-size))
                          (fx+ e-new-size (apply fx+ body*-new-size))))]
                     [(mvcall ,info ,e1 ,e2)
-                     (let-values ([(e1-promise e1-size e1-new-size) (analyze-loops e1 (fx+ 5 e1) unroll-count)]
-                                  [(e2-promise e2-size e2-new-size) (analyze-loops e2 (fx+ 5 e2) unroll-count)])
+                     (let-values ([(e1-promise e1-size e1-new-size) (analyze-loops e1 (fx+ path-size 5) unroll-count)]
+                                  [(e2-promise e2-size e2-new-size) (analyze-loops e2 (fx+ path-size 5) unroll-count)])
                        (values (delay `(mvcall ,info ,(force e1-promise) ,(force e2-promise)))
                          (fx+ 5 e1-size e2-size)
                          (fx+ 5 e1-new-size e2-new-size)))]
@@ -3014,6 +3025,26 @@
                      (values (delay `(loop ,x (,x* ...) ,(force body-promise)))
                        body-size
                        body-new-size)]
+                    [(attachment-set ,aop ,e?)
+                     (let-values ([(e-promise e-size e-new-size) (loop e?)])
+                       (values (delay `(attachment-set ,aop ,(force e-promise)))
+                         (fx+ 1 e-size)
+                         (fx+ 1 e-new-size)))]
+                    [(attachment-get ,reified ,e?)
+                     (let-values ([(e-promise e-size e-new-size) (loop e?)])
+                       (values (delay `(attachment-get ,reified ,(force e-promise)))
+                         (fx+ 1 e-size)
+                         (fx+ 1 e-new-size)))]
+                    [(attachment-consume ,reified ,e?)
+                     (let-values ([(e-promise e-size e-new-size) (loop e?)])
+                       (values (delay `(attachment-consume ,reified ,(force e-promise)))
+                         (fx+ 1 e-size)
+                         (fx+ 1 e-new-size)))]
+                    [(continuation-get) (values body 1 1)]
+                    [(continuation-set ,cop ,[loop : e1 -> e1-promise e1-size e1-new-size] ,[loop : e2 -> e2-promise e2-size e2-new-size])
+                     (values (delay `(continuation-set ,cop ,(force e1-promise) ,(force e2-promise)))
+                       (fx+ 1 e1-size e2-size)
+                       (fx+ 1 e1-new-size e2-new-size))]
                     [else ($oops who "forgot a case: ~a" body)]))))))
 
       (define-pass rename-loop-body : (L7 Expr) (ir) -> (L7 Expr) ()
@@ -4861,19 +4892,21 @@
                                           ,(let ([rpl (car rpl*)])
                                              (build-return-point rpl this-mrvl cnfv*
                                                (build-call t0 rpl reg* nfv* info mdcl)))
-                                          ,(let f ([tc* tc*] [cnfv* cnfv*] [rpl* rpl*] [this-mrvl this-mrvl])
+                                          ,(let f ([tc* tc*] [cnfv* cnfv*] [rpl* rpl*] [this-mrvl this-mrvl]
+                                               [shift?* (info-call-shift-consumer-attachment?* info)])
                                              `(seq
                                                 ,(prepare-for-consumer-call this-mrvl)
-                                                ,(let ([tc (car tc*)] [tc* (cdr tc*)] [rpl* (cdr rpl*)] [cnfv (car cnfv*)] [cnfv* (cdr cnfv*)])
+                                                ,(let ([tc (car tc*)] [tc* (cdr tc*)] [rpl* (cdr rpl*)] [cnfv (car cnfv*)] [cnfv* (cdr cnfv*)]
+                                                       [shift? (car shift?*)] [shift?* (cdr shift?*)])
                                                    (if (null? (cdr tc*))
                                                        (build-return-point rpl mrvl cnfv*
-                                                         (build-consumer-call tc cnfv rpl (info-call-shift-attachment? info)))
+                                                         (build-consumer-call tc cnfv rpl shift?))
                                                        (let ([this-mrvl (make-local-label 'mrvl)])
                                                          `(seq
                                                             ,(let ([rpl (car rpl*)])
                                                                (build-return-point rpl this-mrvl cnfv*
-                                                                 (build-consumer-call tc cnfv rpl (info-call-shift-attachment? info))))
-                                                            ,(f tc* cnfv* rpl* this-mrvl)))))))))))
+                                                                 (build-consumer-call tc cnfv rpl shift?)))
+                                                            ,(f tc* cnfv* rpl* this-mrvl shift?*)))))))))))
                                ,(build-postlude newframe-info (car (last-pair cnfv*))))))))))))))
           (module (build-tail-call build-mv-return)
             (with-output-language (L13 Tail)

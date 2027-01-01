@@ -3216,6 +3216,36 @@
  )
 
 (mat continuation-attachments
+  ; consuming an attachment without looking at it must still remove it
+  (eqv?
+    (#%$call-setting-continuation-attachment 1
+      (lambda ()
+        (#%$call-consuming-continuation-attachment 2
+          (lambda (a)
+            (#%$call-getting-continuation-attachment 3 (lambda (b) b))))))
+    3)
+  (eqv?
+    (#%$call-setting-continuation-attachment 1
+      (lambda ()
+        (#%$call-consuming-continuation-attachment 2
+          (lambda (a)
+            (#%$call-consuming-continuation-attachment 3 (lambda (b) b))))))
+    3)
+  ; attachment operations in an unrolled loop
+  (eqv?
+    (parameterize ([#%$loop-unroll-limit 2])
+      (eval
+        '(let ([c (lambda (x y) (+ x y))])
+           (let loop ([i 5] [a 0])
+             (if (fx= i 0)
+                 a
+                 (loop (fx- i 1)
+                   (#%$call-setting-continuation-attachment 1
+                     (lambda ()
+                       (#%$call-getting-continuation-attachment 2
+                         (lambda (v) (fx+ a (c i v))))))))))))
+    20)
+
   (error? (#%$current-continuation-attachments '()))
 
   (error? (#%$call-setting-continuation-attachment 'any))
@@ -3752,6 +3782,63 @@
   (continuation-marks? (continuation-next-marks (call/cc (lambda (k) k))))
   (not (continuation-marks? #f))
   (not (continuation-marks? 'other))
+
+  ; nested multiple-value calls, with marks on some of the frames
+  (begin
+    (define (cm-marks) (continuation-marks->list (current-continuation-marks) 'k))
+    (define cm-two (lambda () (values (cm-marks) 2)))
+    (define cm-c1 (lambda (a b) (values a (cm-marks))))
+    (define cm-c2 (lambda (a b) (list a b (cm-marks))))
+    #t)
+  (equal?
+    (let ([v (call-with-values
+               (lambda ()
+                 (call-with-values
+                   (lambda () (with-continuation-mark 'k 'x (cm-two)))
+                   cm-c1))
+               cm-c2)])
+      v)
+    '((x) () ()))
+  (equal?
+    ((lambda ()
+       (call-with-values
+         (lambda ()
+           (call-with-values
+             (lambda () (with-continuation-mark 'k 'x (cm-two)))
+             cm-c1))
+         cm-c2)))
+    '((x) () ()))
+  (begin
+    (define (cm-t1)
+      (call-with-values
+        (lambda ()
+          (call-with-values
+            (lambda () (with-continuation-mark 'k 'x (cm-two)))
+            cm-c1))
+        cm-c2))
+    (define (cm-t2)
+      (call-with-values
+        (lambda () (with-continuation-mark 'k 'x (call-with-values cm-two cm-c1)))
+        cm-c2))
+    (define (cm-t3)
+      (call-with-values
+        (lambda ()
+          (with-continuation-mark 'k 'x
+            (call-with-values
+              (lambda ()
+                (call-with-values
+                  (lambda () (with-continuation-mark 'k 'y (cm-two)))
+                  cm-c1))
+              cm-c1)))
+        cm-c2))
+    #t)
+  (equal? (cm-t1) '((x) () ()))
+  (equal? (cm-t2) '((x) (x) ()))
+  (equal? (cm-t3) '((y x) (x) ()))
+  (equal? (with-continuation-mark 'k 'out (cm-t1)) '((x out) (out) (out)))
+  (equal? (with-continuation-mark 'k 'out (cm-t2)) '((x out) (x out) (out)))
+  (equal? (with-continuation-mark 'k 'out (cm-t3)) '((y x out) (x out) (out)))
+  (equal? (list (cm-t1) (cm-t2)) '(((x) () ()) ((x) (x) ())))
 
   (equal? 10 (with-continuation-mark 'x 'y 10))
   (equal? 'xv (with-continuation-mark 'x 'xv (continuation-marks-first (current-continuation-marks) 'x)))

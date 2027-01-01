@@ -20,6 +20,20 @@
    (fixnum? (bitwise-ior -7 (random 1)))
    (fixnum? (bitwise-ior (most-negative-fixnum) (random 1)))
    (not (fixnum? (bitwise-ior (sub1 (most-negative-fixnum)) (random 1))))
+   ; the compiler combines adjacent fixnum? checks
+   (let ()
+     (define (check n)
+       (let* ([x* (map (lambda (i) (gensym)) (iota n))]
+              [p (eval `(lambda ,x* (and ,@(map (lambda (x) `(fixnum? ,x)) x*))))])
+         (and (eq? (apply p (iota n)) #t)
+              (andmap
+                (lambda (i)
+                  (andmap
+                    (lambda (bad)
+                      (not (apply p (map (lambda (j) (if (fx= i j) bad j)) (iota n)))))
+                    (list 'x 3.5 "hi" (+ (most-positive-fixnum) 1))))
+                (iota n)))))
+     (andmap check '(1 2 9 10 11 12 19 20 21 30)))
  )
 
 (mat fx=

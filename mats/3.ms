@@ -1284,6 +1284,10 @@
 ; )
 
 (mat mrvs
+   ; producer that does not accept zero arguments
+   (guard (c [#t #t]) (call-with-values (lambda (x) x) list) #f)
+   (guard (c [#t #t]) (call-with-values (lambda (x) x) (lambda (y) (procedure? y))) #f)
+   (guard (c [#t #t]) (call-with-values (case-lambda [(x) x] [(x y . z) y]) list) #f)
   (error?
     (values))
   (error?
