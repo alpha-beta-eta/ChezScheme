@@ -2539,7 +2539,7 @@
                (with-message (format "attempting to 'revisit' previously 'visited' ~s for library ~s run-time info" fn (libdesc-path desc))
                  ($revisit #f fn #f))
                (let ([desc (get-library-descriptor uid)])
-                 (unless (libdesc-ctdesc desc)
+                 (unless (libdesc-rtdesc desc)
                    ($oops #f "revisiting ~a did not define run-time information for library ~s" fn (libdesc-path desc)))
                  (go desc)))))]
         [else ($oops #f "library ~:s is not defined" uid)])))
@@ -2583,8 +2583,12 @@
                     [(not (libdesc-visible? desc))
                      ($oops #f "attempt to invoke invisible library ~s" (libdesc-path desc))]
                     [(not (libdesc-rtdesc desc))
-                     (with-message (format "attempting to 'revisit' previously 'visited' ~s for library ~s run-time info" (libdesc-outfn desc) (libdesc-path desc))
-                       ($revisit #f (libdesc-outfn desc) #f))
+                     (let ([fn (libdesc-outfn desc)])
+                       (with-message (format "attempting to 'revisit' previously 'visited' ~s for library ~s run-time info" fn (libdesc-path desc))
+                         ($revisit #f fn #f))
+                       (let ([desc (get-library-descriptor uid)])
+                         (unless (libdesc-rtdesc desc)
+                           ($oops #f "revisiting ~a did not define run-time information for library ~s" fn (libdesc-path desc)))))
                      (retry)]
                     [(libdesc-invoke-code desc) =>
                      (lambda (p)
@@ -3389,7 +3393,13 @@
                    (when meta-seen? (syntax-error e "invalid meta definition"))
                    (if (eq? what 'program)
                        (parse (cdr body)
-                         (cons (mbodit-interleaved-init #f #f (make-frob e meta?)) mb*)
+                         (cons
+                           (if meta?
+                               (let ([x (not-at-top (meta-chi e r empty-wrap))])
+                                 (top-level-eval-hook x)
+                                 (mbodit-meta-eval #t #f x))
+                               (mbodit-interleaved-init #f #f (make-frob e #f)))
+                           mb*)
                          inits chexports #f expspec** iexport* impind? label*)
                        (let f ([body (cons (make-frob e meta?) (cdr body))] [mb* mb*])
                          (if (or (null? body) (not (frob-meta? (car body))))
@@ -3894,7 +3904,7 @@
                                  (record-iface! defn-table imps))
                                (begin
                                  (for-each (lambda (id) (import-extend-ribcage! ribcage id)) imps)
-                                 (for-each (lambda (id) (record-id! defn-table id (resolved-id->label/pl id))) imps)))))))
+                                 (for-each (lambda (id) (record-id! defn-table id (resolved-id->label id))) imps)))))))
                  (parse (cdr body) vars vals inits expspec** iexport* chexports #f label*)]
                 [($module-form)
                  (let* ((*ribcage (make-empty-ribcage))
@@ -4650,8 +4660,9 @@
                (lambda (dir)
                  (make-dir
                    (dir-name dot)
-                   (cons (f dir (cdr path)) (dir-dir* dot))
-                   (dir-file* dot)))]))))
+                   (cons (f dir (cdr path)) (remq dir (dir-dir* dot)))
+                   (dir-file* dot)))]
+              [else dot]))))
       (define search-path
         (lambda (root path)
           (let loop ([dot root] [path path])
@@ -5227,18 +5238,23 @@
       (unless (memq situation '(load visit revisit)) ($oops who "invalid situation ~s; should be one of load, visit, or revisit" situation))
       (let-values ([(libdirs* fn*) (parse-inputs input*)])
         (let ([root (loaded-libraries-root)] [uid-ht (make-eq-hashtable)])
+         ; ctdescs and rtdescs already checked.  some of these belong to libraries
+         ; that are actually (but perhaps only partially) loaded, so we must not
+         ; record the fact in the descriptors themselves.
+          (define checked-ht (make-eq-hashtable))
           (define (check-ctdesc-libreqs! ctdesc importer)
-            (unless (ctdesc-loaded-import-reqs ctdesc)
-              (for-each (check-libreq! #t importer) (ctdesc-import-req* ctdesc))
-              (ctdesc-loaded-import-reqs-set! ctdesc #t))
-            (unless (ctdesc-loaded-visit-reqs ctdesc)
-              (for-each (check-libreq! #t importer) (ctdesc-visit-visit-req* ctdesc))
-              (for-each (check-libreq! #f importer) (ctdesc-visit-req* ctdesc))
-              (ctdesc-loaded-visit-reqs-set! ctdesc #t)))
+            (unless (eq-hashtable-ref checked-ht ctdesc #f)
+              (eq-hashtable-set! checked-ht ctdesc #t)
+              (unless (ctdesc-loaded-import-reqs ctdesc)
+                (for-each (check-libreq! #t importer) (ctdesc-import-req* ctdesc)))
+              (unless (ctdesc-loaded-visit-reqs ctdesc)
+                (for-each (check-libreq! #t importer) (ctdesc-visit-visit-req* ctdesc))
+                (for-each (check-libreq! #f importer) (ctdesc-visit-req* ctdesc)))))
           (define (check-rtdesc-libreqs! rtdesc importer)
-            (unless (rtdesc-loaded-invoke-reqs rtdesc)
-              (for-each (check-libreq! #f importer) (rtdesc-invoke-req* rtdesc))
-              (rtdesc-loaded-invoke-reqs-set! rtdesc #t)))
+            (unless (eq-hashtable-ref checked-ht rtdesc #f)
+              (eq-hashtable-set! checked-ht rtdesc #t)
+              (unless (rtdesc-loaded-invoke-reqs rtdesc)
+                (for-each (check-libreq! #f importer) (rtdesc-invoke-req* rtdesc)))))
           (define (check-libreq! visit? importer)
             (lambda (libreq)
               (let ([path (libreq-path libreq)])
@@ -5274,7 +5290,7 @@
                              (cond
                                [(libdesc-ctdesc desc) => (lambda (ctdesc) (check-ctdesc-libreqs! ctdesc importer))]
                                [else
-                                 (with-message "~s compile-time info for ~s has not yet been loaded...loading now"
+                                 (with-message (format "~a compile-time info for ~s has not yet been loaded...loading now" (libdesc-outfn desc) path)
                                    (check-fn! 'visit (libdesc-outfn desc) importer)
                                    (let ([desc (hashtable-ref uid-ht found-uid #f)])
                                      (unless (and desc (libdesc-ctdesc desc))
@@ -5282,7 +5298,7 @@
                              (cond
                                [(libdesc-rtdesc desc) => (lambda (rtdesc) (check-rtdesc-libreqs! rtdesc importer))]
                                [else
-                                 (with-message "~s run-time info for ~s has not yet been loaded...loading now"
+                                 (with-message (format "~a run-time info for ~s has not yet been loaded...loading now" (libdesc-outfn desc) path)
                                    (check-fn! 'revisit (libdesc-outfn desc) importer)
                                    (let ([desc (hashtable-ref uid-ht found-uid #f)])
                                      (unless (and desc (libdesc-rtdesc desc))

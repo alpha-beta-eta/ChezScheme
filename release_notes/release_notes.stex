@@ -3280,6 +3280,29 @@ Also, \scheme{peek-char} on a port created by
 \scheme{make-custom-textual-input/output-port} called the port's
 \var{write!} procedure instead of its \var{read!} procedure.
 
+\subsection{Repair library and \scheme{meta} problems in the expander (10.5.0)}
+
+\scheme{verify-loadability} marked the dependencies of libraries that
+were already loaded as loaded without loading them, so that a later
+import or invocation of such a library could fail with a message that a
+library is not defined. It no longer affects loaded libraries.
+
+An expression prefixed by \scheme{meta}, e.g.,
+\scheme{(meta begin (set! x 1))}, in a top-level program was evaluated
+when the program was run rather than when it was expanded, as happens
+for libraries and bodies.
+
+Importing an identifier that has a property more than once into a body,
+e.g., once as part of a whole module or library and once via
+\scheme{only}, no longer results in a multiple-definitions error.
+
+\scheme{library-list} no longer lists a library more than once after an
+attempt to redefine a related library fails.
+
+An attempt to invoke a library during expansion no longer loops
+indefinitely when the object file from which the library's compile-time
+information was loaded no longer contains its run-time information.
+
 \subsection{Repair lists left behind by lowering \scheme{collect-maximum-generation} (10.5.0)}
 
 When \scheme{collect-maximum-generation} is lowered, a collection moves

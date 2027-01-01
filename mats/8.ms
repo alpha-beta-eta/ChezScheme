@@ -11065,6 +11065,53 @@
   (eqv? b 17)
 )
 
+(mat program-meta ; meta expressions in a program are evaluated at expansion time
+  (equal?
+    (with-output-to-string
+      (lambda ()
+        (let ([x (expand '(top-level-program
+                            (import (chezscheme))
+                            (meta begin (display "expand"))
+                            (display "run")))])
+          (display ",")
+          (interpret x))))
+    "expand,run")
+  (equal?
+    (with-output-to-string
+      (lambda ()
+        (eval '(top-level-program
+                 (import (chezscheme))
+                 (meta define x 7)
+                 (meta begin (set! x (+ x 1)))
+                 (define-syntax m (lambda (q) (datum->syntax #'* x)))
+                 (display m)))))
+    "8")
+)
+
+(mat import-with-property ; redundant import of identifier with a property
+  (begin
+    (define $iwp-key)
+    (module $iwp-m (x) (define x 1) (define-property x $iwp-key 5))
+    #t)
+  (eqv? (let () (import $iwp-m) (import (only $iwp-m x)) x) 1)
+  (eqv? (let () (import (only $iwp-m x)) (import $iwp-m) x) 1)
+  (error? ; multiple definitions for x
+    (let () (import $iwp-m) (import (only $iwp-m x)) (define x 2) x))
+)
+
+(mat library-list-after-error
+  (begin
+    (library ($lla a) (export x) (import (chezscheme)) (define x 1))
+    (library ($lla b) (export x) (import (chezscheme)) (define x 2))
+    #t)
+  (guard (c [(syntax-violation? c) #t]) ; not error?, which is skipped at optimize-level 3
+    (eval '(library ($lla b) (export x) (import (chezscheme)) (define x (if))))
+    #f)
+  (equal?
+    (filter (lambda (x) (eq? (car x) '$lla)) (library-list))
+    '(($lla a)))
+)
+
 (mat library-introspection
   (error? (library-exports 'foo))
   (error? (library-exports '(1 2 3)))
