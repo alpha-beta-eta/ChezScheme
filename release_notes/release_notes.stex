@@ -3183,6 +3183,34 @@ extra values. The printed form of a cost center now shows its
 allocation count in bytes, which is consistent with
 \scheme{cost-center-allocation-count}.
 
+\subsection{Hashtable and \scheme{equal?} repairs (10.5.0)}
+
+When the procedure passed to \scheme{hashtable-update!} modified the same
+hashtable, other entries could be lost, or the new value of the updated
+key could be dropped. The result is now the same as for a
+\scheme{hashtable-ref}, a call to the procedure, and a
+\scheme{hashtable-set!}.
+
+Operations on weak and ephemeron hashtables created with
+\scheme{make-weak-hashtable} and \scheme{make-ephemeron-hashtable} no
+longer pass the broken-weak-pointer object \scheme{#!bwp} to the
+table's equivalence procedure after a key has been reclaimed.
+
+The \scheme{equal-hash} procedure now limits the amount of work it does
+for records with a hash procedure, as it does for pairs and vectors.
+Previously, it could traverse a whole tree of records and could take
+time exponential in the depth of records with shared fields.
+The hash codes of some records are different as a result.
+
+The \scheme{equal?} procedure could treat an internal system stencil
+vector as equal to an ordinary stencil vector in a large structure.
+
+\subsection{Exact complex numbers with \scheme{+nan.0} parts (10.5.0)}
+
+The reader and \scheme{string->number} now reject numbers such as
+\scheme{#e+nan.0+i}, as they already did for \scheme{#e+nan.0} and
+\scheme{#e+inf.0+i}.
+
 \subsection{Repair lists left behind by lowering \scheme{collect-maximum-generation} (10.5.0)}
 
 When \scheme{collect-maximum-generation} is lowered, a collection moves

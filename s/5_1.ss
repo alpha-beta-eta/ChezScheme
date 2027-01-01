@@ -219,7 +219,7 @@
             [($stencil-vector? x)
              (and (if ($system-stencil-vector? x)
                       ($system-stencil-vector? y)
-                      ($stencil-vector? y))
+                      (stencil-vector? y))
                (fx= ($stencil-vector-mask x) ($stencil-vector-mask y))
                (let ([n ($stencil-vector-length x)])
                  (let f ([i 0] [k k])
