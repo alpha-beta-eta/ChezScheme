@@ -216,6 +216,22 @@ arguments, too, such as `zuo . o=3` to make all ".mo" files in unsafe
 mode. A ".mo" file is rebuilt if configuration arguments are different
 from the previous run.
 
+### Running More Randomized Tests
+
+The tests in "random.ms" generate random programs, primitive
+applications, foreign types, and foreign signatures, and they compare
+different ways of computing each result (interpreted, compiled with
+various options, or in C). By default, they run a small number of
+cases with fixed seeds. After changing the compiler, and especially a
+back end, use the environment variables `RANDOM_MATS_SEED` and
+`RANDOM_MATS_SCALE` to run different and more cases:
+
+  RANDOM_MATS_SEED=5000 RANDOM_MATS_SCALE=20 zuo . random.mo
+
+Delete "random.mo" to run the tests again. A failure is reported with
+the seed of the failing case and the generated expression. See the
+start of "random.ms" for more information.
+
 ### Running Tests in One Configuration (with expected-error checking)
 
 Use `zuo . all` to output ".mo" files to a subdirectory that is
