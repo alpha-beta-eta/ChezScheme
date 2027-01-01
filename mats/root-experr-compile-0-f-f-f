@@ -319,7 +319,7 @@ primvars.mo:Expected error in mat trace-output-port: "trace-output-port: #<input
 3.mo:Expected error in mat let*-values: "let*-values: incorrect number of values from rhs 1".
 3.mo:Expected error in mat let*-values: "let*-values: incorrect number of values from rhs 1".
 3.mo:Expected error in mat let*-values: "let*-values: incorrect number of values from rhs 1".
-3.mo:Expected error in mat let*-values: "let-values: duplicate bound identifier x in (let*-values (((...) (...))) (list x w))".
+3.mo:Expected error in mat let*-values: "let*-values: duplicate bound identifier x in (let*-values (((...) (...))) (list x w))".
 4.mo:Expected error in mat apply: "incorrect argument count in call (apply)".
 4.mo:Expected error in mat apply: "incorrect argument count in call (apply list)".
 4.mo:Expected error in mat apply: "apply: 3 is not a proper list".
@@ -8270,6 +8270,7 @@ record.mo:Expected error in mat record21: "duplicate field names in record defin
 record.mo:Expected error in mat record21: "duplicate field names in record definition (define-record foo () ((x 4) ((...) 3)))".
 record.mo:Expected error in mat record21: "invalid field specifier (x 4)".
 record.mo:Expected error in mat record21: "invalid field specifier ((mutable foo) 3)".
+record.mo:Expected error in mat record21: "invalid field specifier ((mutable foo) x)".
 record.mo:Expected error in mat record21: "duplicate field names in record definition (define-record rt (x x) () ((prefix "")))".
 record.mo:Expected error in mat record22: "record-field-mutator: field q of #<record type bar> is immutable".
 record.mo:Expected error in mat record22: "record-field-accessor: unrecognized field name z for type #<record type bar>".
@@ -9238,6 +9239,8 @@ enum.mo:Expected error in mat enumeration: "make-record-type: cannot extend seal
 8.mo:Expected error in mat copy-environment: "set-top-level-value!: ez is not a variable".
 8.mo:Expected error in mat copy-environment: "set-top-level-value!: ez is not a variable".
 8.mo:Expected error in mat copy-environment: "invalid syntax (set! ard 45)".
+8.mo:Expected error in mat copy-environment-properties: "attempt to assign immutable variable $cep-x".
+8.mo:Expected error in mat copy-environment-properties: "attempt to assign immutable variable $cep-z".
 8.mo:Expected error in mat meta: "attempt to reference out-of-phase identifier x".
 8.mo:Expected error in mat meta: "attempt to reference out-of-phase identifier x".
 8.mo:Expected error in mat meta: "attempt to reference out-of-phase identifier lookup".
@@ -9499,9 +9502,9 @@ enum.mo:Expected error in mat enumeration: "make-record-type: cannot extend seal
 8.mo:Expected error in mat annotations: "annotation-option-set: #<source foo[2:3]> is not an annotation".
 8.mo:Expected error in mat annotations: "invalid syntax (annotation-options . debug)".
 8.mo:Expected error in mat annotations: "invalid syntax (annotation-options 3 profile)".
-8.mo:Expected error in mat annotations: "invalid fasl strip option fig".
-8.mo:Expected error in mat annotations: "invalid fasl strip option fig".
-8.mo:Expected error in mat annotations: "invalid fasl strip option fig".
+8.mo:Expected error in mat annotations: "invalid annotation option fig".
+8.mo:Expected error in mat annotations: "invalid annotation option fig".
+8.mo:Expected error in mat annotations: "invalid annotation option fig".
 8.mo:Expected error in mat annotations: "invalid syntax (if I were a rich man) at char 2 of foo".
 8.mo:Expected error in mat annotations: "invalid syntax (if I were a rich man) at line 2, char 1 of foo".
 8.mo:Expected error in mat annotations: "invalid syntax (if I were a rich man) at char 2 of foo".

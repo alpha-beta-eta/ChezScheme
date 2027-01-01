@@ -4331,6 +4331,36 @@
   (check-foreign-call-interrupt-disable #t #f)
   (check-foreign-call-interrupt-disable #f #t)
   (check-foreign-call-interrupt-disable #t #t)
+  ;; interrupts are not left disabled when an argument is invalid
+  (or (= (optimize-level) 3)
+      (let ([code (foreign-callable (lambda (x) 0) (char) int)]
+            [code2 (foreign-callable (lambda (x y z) (+ x (* 10 y) (* 100 (char->integer z)))) (int int char) int)])
+        (define (depth) ; current disable count
+          (disable-interrupts)
+          (enable-interrupts))
+        (lock-object code)
+        (lock-object code2)
+        (let* ([addr (foreign-callable-entry-point code)]
+               [f (foreign-procedure __disable_interrupts addr (char) int)]
+               [g (foreign-procedure __disable_interrupts addr (string) int)]
+               [h (foreign-procedure __disable_interrupts
+                    (foreign-callable-entry-point code2) (int int char) int)]
+               [before (depth)]
+               [fail (lambda (th) (guard (c [else 'exn]) (th)))])
+          (let ([ls (list (f #\a) (fail (lambda () (f 5))) (fail (lambda () (g 'a))) (f #\b)
+                          (h 1 2 #\a) (fail (lambda () (h 1 2 3))))])
+            (unlock-object code)
+            (unlock-object code2)
+            (equal? (list ls (depth)) (list '(0 exn exn 0 9721 exn) before))))))
+)
+
+(mat wchar-callable-result
+  (let ([code (foreign-callable (lambda (x) x) (wchar) wchar)])
+    (lock-object code)
+    (let* ([f (foreign-procedure (foreign-callable-entry-point code) (wchar) wchar)]
+           [ls (map f (if (= (ftype-sizeof wchar) 4) '(#\a #\x3bb #\x1F600) '(#\a #\x3bb)))])
+      (unlock-object code)
+      (equal? ls (if (= (ftype-sizeof wchar) 4) '(#\a #\x3bb #\x1F600) '(#\a #\x3bb)))))
 )
 
 (mat c-top-level-value-timer

@@ -3539,6 +3539,8 @@
     (define-record foo ([x 4])))
   (error? ; invalid field syntax
     (define-record foo ([(mutable foo) 3])))
+  (error? ; invalid field syntax
+    (define-record foo ([(mutable foo) x])))
   (error? ; duplicate field name
    ; would be okay if we used field name rather than record name as template
    ; for generated accessor and mutator identifiers

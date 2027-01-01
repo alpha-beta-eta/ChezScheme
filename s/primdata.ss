@@ -2543,6 +2543,7 @@
   ($use-trap-fuel [flags single-valued])
   ($unwrap-ftype-pointer [flags single-valued])
   ($value [sig [(ptr) -> (ptr)]] [flags pure unrestricted discard cp02 cptypes2])
+  ($variable-transformer-procedure [flags single-valued])
   ($vector-ref-check? [sig [(ptr ptr) -> (boolean)]] [flags unrestricted pure])
   ($vector-set!-check? [sig [(ptr ptr) -> (boolean)]] [flags unrestricted discard])
   ($vector-set-immutable! [sig [(nonempty-vector) -> (void)]] [flags true])
