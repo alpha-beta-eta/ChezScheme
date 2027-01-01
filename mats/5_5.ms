@@ -616,6 +616,10 @@
 )
 
 (mat string-truncate!
+  (equal?
+    (let* ([n 0] [v (string-truncate! (begin (set! n (fx+ n 1)) (string #\a #\b)) 0)])
+      (list v n))
+    '("" 1))
   (begin
     (define $s (string #\a #\b #\c #\d #\e #\f #\g #\h #\i))
     (and (string? $s)
